@@ -22,8 +22,9 @@ the app is sideloaded with SideStore and a free Apple ID.
 
 1. Install SideStore on the iPhone, following https://docs.sidestore.io (needs a computer once,
    to make the pairing file).
-2. Download the newest `hasoub-<number>.ipa` from this repository's Actions tab (the latest green
-   "build" run, artifact `hasoub-ipa-<number>`), unzip it, and save the `.ipa` in Files.
+2. On the iPhone, download the newest `hasoub-<build>.ipa` from this repository's
+   [Releases](https://github.com/The-HBA/hasoub-ios/releases) (every green build of main is published
+   there as a pre-release).
 3. In SideStore: My Apps > + > pick the `.ipa`. Sign in with your Apple ID when asked.
 4. Open hasoub, tap "Pair with hasoub", scan the pairing code.
 5. Set up the Shortcut with the steps under "How to set up the Shortcut" in the app.
@@ -35,7 +36,7 @@ the app shows the days left.
 
 CI builds it on a GitHub-hosted macOS runner (`.github/workflows/build.yml`): XcodeGen generates
 the project from `project.yml`, `xcodebuild` builds with code signing off, and the `.app` is zipped
-into `Payload/` as an unsigned `.ipa`. The pure logic lives in the Swift package `HasoubCore`
+into `Payload/` as an unsigned `.ipa`, and a green build of main is published as a pre-release. The pure logic lives in the Swift package `HasoubCore`
 (Foundation only); its tests also run on Linux:
 
 ```

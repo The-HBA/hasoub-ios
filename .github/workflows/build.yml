@@ -1,6 +1,7 @@
 # Builds the unsigned hasoub .ipa on a GitHub-hosted macOS runner (free for public repositories).
 # This repository is public: it must never use a self-hosted runner, and it holds no secrets,
-# server names or real messages. The .ipa is a workflow artifact; SideStore signs it on the phone.
+# server names or real messages. The .ipa is a workflow artifact and, for main, a pre-release;
+# SideStore signs it on the phone.
 name: build
 
 on:
@@ -79,3 +80,32 @@ jobs:
         with:
           name: build-log
           path: build.log
+
+  # Every green build of main becomes a GitHub pre-release with the .ipa attached, so the phone
+  # downloads it without signing in (the owner's choice, 2026-12-15). Pull requests never release.
+  release:
+    needs: ipa
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: hasoub-ipa-${{ github.run_number }}
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_number }}
+        run: |
+          version=$(grep -E '^\s*MARKETING_VERSION:' project.yml | grep -oE '[0-9]+(\.[0-9]+)+')
+          ipa="hasoub-${RUN}.ipa"
+          sum=$(sha256sum "$ipa" | cut -d' ' -f1)
+          gh release create "v${version}-build${RUN}" "$ipa" --target "$GITHUB_SHA" --prerelease \
+            --title "hasoub ${version} (build ${RUN})" \
+            --notes "Unsigned test build for SideStore (iOS 17 or later). Install: download ${ipa} on the iPhone, then in SideStore: My Apps > + > pick the file.
+
+          Changes: $(git log -1 --format=%s)
+          Built by ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+          SHA-256: ${sum}"
