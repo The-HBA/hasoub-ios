@@ -1,0 +1,75 @@
+# Builds the unsigned hasoub .ipa on a GitHub-hosted macOS runner (free for public repositories).
+# This repository is public: it must never use a self-hosted runner, and it holds no secrets,
+# server names or real messages. The .ipa is a workflow artifact; SideStore signs it on the phone.
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Secret scan (gitleaks)
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest git /repo --redact --verbose
+
+  core:
+    runs-on: ubuntu-latest
+    container: swift:6.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: HasoubCore tests on Linux
+        run: swift test --package-path HasoubCore
+
+  ipa:
+    needs: [secrets, core]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+      - name: HasoubCore tests on macOS
+        run: swift test --package-path HasoubCore
+      - name: Generate the Xcode project
+        run: xcodegen generate
+      - name: Build (code signing off)
+        run: |
+          set -o pipefail
+          xcodebuild -project Hasoub.xcodeproj -scheme Hasoub -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tee build.log | grep -E "error:|warning: .*Intent|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Build/Products/Release-iphoneos/Hasoub.app
+      - name: Package the unsigned .ipa
+        run: |
+          app=build/Build/Products/Release-iphoneos/Hasoub.app
+          ls "$app/Metadata.appintents" >/dev/null && echo "App Intents metadata present"
+          mkdir Payload && cp -R "$app" Payload/
+          zip -qry "hasoub-${{ github.run_number }}.ipa" Payload
+          ls -l *.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hasoub-ipa-${{ github.run_number }}
+          path: hasoub-*.ipa
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-log
+          path: build.log
