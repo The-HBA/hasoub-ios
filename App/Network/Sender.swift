@@ -3,11 +3,22 @@ import HasoubCore
 
 /// Posts one batch to hasoub's `POST /ingest`.
 enum Sender {
+    /// Refuses every redirect: URLSession would otherwise resend `X-Auth-Token` and the proxy
+    /// headers to wherever the redirect points. A 3xx then counts as "keep the queue, retry".
+    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest,
+                        completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
     private static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral   // no cookies or cache on disk
-        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForRequest = 25
         config.waitsForConnectivity = false
-        return URLSession(configuration: config)
+        return URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
     }()
 
     static func send(pairing: Pairing, batch: [CapturedMessage]) async -> IngestOutcome {
@@ -21,7 +32,7 @@ enum Sender {
         do {
             let (data, response) = try await session.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            return IngestOutcome.from(status: status, body: data)
+            return IngestOutcome.from(status: status, body: data, sent: batch.count)
         } catch {
             return .retry(reason: IngestOutcome.explain(0))
         }

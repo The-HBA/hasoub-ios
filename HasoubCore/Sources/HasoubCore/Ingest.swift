@@ -28,19 +28,24 @@ public enum IngestOutcome: Equatable, Sendable {
     /// Anything else: keep the queue and resend later.
     case retry(reason: String)
 
-    public static func from(status: Int, body: Data?) -> IngestOutcome {
-        if status == 200 {
-            struct Reply: Decodable { let stored: Int?; let invalid: Int? }
-            let reply = body.flatMap { try? JSONDecoder().decode(Reply.self, from: $0) }
-            return .delivered(stored: reply?.stored ?? 0, invalid: reply?.invalid ?? 0)
+    /// `sent` is the number of messages in the batch. A 200 counts as delivered only when the body
+    /// is hasoub's own answer for exactly that batch (`received == stored + invalid == sent`), so a
+    /// captive portal or a proxy page answering 200 never empties the queue.
+    public static func from(status: Int, body: Data?, sent: Int) -> IngestOutcome {
+        guard status == 200 else { return .retry(reason: explain(status)) }
+        struct Reply: Decodable { let received: Int; let stored: Int; let invalid: Int }
+        guard let body, let reply = try? JSONDecoder().decode(Reply.self, from: body),
+              reply.received == sent, reply.stored + reply.invalid == sent else {
+            return .retry(reason: "The address answered, but not with hasoub's reply (a login page or a proxy?). Nothing was cleared.")
         }
-        return .retry(reason: explain(status))
+        return .delivered(stored: reply.stored, invalid: reply.invalid)
     }
 
     /// Plain-language reasons, matching hasoub's Phone setup test.
     public static func explain(_ status: Int) -> String {
         switch status {
         case 0: return "No answer: no network, or the address cannot be reached."
+        case 300...399: return "\(status): hasoub's address redirected elsewhere; the app never follows redirects. Pair with the final address."
         case 401: return "401: the token was refused. Pair again with a fresh code."
         case 403: return "403: refused before the token check (proxy or proxy secret). Check the extra headers."
         case 413: return "413: the batch was too large."

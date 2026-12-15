@@ -64,6 +64,24 @@ final class PairingTests: XCTestCase {
         XCTAssertNoThrow(try PairingParser.parse(#"{"v":1,"url":"http://hasoub.local/ingest","token":"t"}"#))
         XCTAssertNoThrow(try PairingParser.parse(#"{"v":1,"url":"http://100.80.1.2/ingest","token":"t"}"#))
         XCTAssertThrowsError(try PairingParser.parse(#"{"v":1,"url":"http://8.8.8.8/ingest","token":"t"}"#))
+        for host in ["10.0.0.1.evil.com", "1.2.3.4.5", "192.168.1.256", "010.0.0.1", "+10.0.0.1", "10..0.1"] {
+            XCTAssertFalse(PairingParser.isLocal(host), host)
+            XCTAssertThrowsError(try PairingParser.parse(#"{"v":1,"url":"http://\#(host)/ingest","token":"t"}"#), host)
+        }
+    }
+
+    func testAddressAndHeaderChecks() {
+        XCTAssertThrowsError(try PairingParser.parse(#"{"v":1,"url":"https://a.example/","token":"t"}"#)) {
+            XCTAssertEqual($0 as? PairingError, .notIngestPath)
+        }
+        XCTAssertThrowsError(try PairingParser.parse(#"{"v":1,"url":"https://u:p@a.example/ingest","token":"t"}"#)) {
+            XCTAssertEqual($0 as? PairingError, .badURL)
+        }
+        XCTAssertThrowsError(try PairingParser.parse(#"{"v":1,"url":"https://a.example/ingest","token":"t","headers":{"P-Token":5}}"#)) {
+            XCTAssertEqual($0 as? PairingError, .badHeader("P-Token"))
+        }
+        XCTAssertThrowsError(try PairingParser.parse(#"{"v":1,"url":"https://a.example/ingest","token":"t","headers":{"P-Token":"a\nb"}}"#))
+        XCTAssertNoThrow(try PairingParser.parse(#"{"v":1,"url":"https://a.example/hasoub/ingest","token":"t"}"#))
     }
 }
 
@@ -129,9 +147,18 @@ final class IngestTests: XCTestCase {
     }
 
     func testOutcome() {
-        XCTAssertEqual(IngestOutcome.from(status: 200, body: Data(#"{"received":2,"results":[],"stored":1,"invalid":1}"#.utf8)),
+        XCTAssertEqual(IngestOutcome.from(status: 200, body: Data(#"{"received":2,"results":[],"stored":1,"invalid":1}"#.utf8), sent: 2),
                        .delivered(stored: 1, invalid: 1))
-        if case .retry = IngestOutcome.from(status: 401, body: nil) {} else { XCTFail("401 must retry") }
-        if case .retry = IngestOutcome.from(status: 503, body: nil) {} else { XCTFail("503 must retry") }
+        if case .retry = IngestOutcome.from(status: 401, body: nil, sent: 1) {} else { XCTFail("401 must retry") }
+        if case .retry = IngestOutcome.from(status: 503, body: nil, sent: 1) {} else { XCTFail("503 must retry") }
+        if case .retry = IngestOutcome.from(status: 302, body: nil, sent: 1) {} else { XCTFail("a redirect must retry") }
+    }
+
+    func testA200ThatIsNotHasoubNeverClearsTheQueue() {
+        let html = Data("<html><body>Sign in to the network</body></html>".utf8)
+        if case .retry = IngestOutcome.from(status: 200, body: html, sent: 3) {} else { XCTFail("HTML 200 must retry") }
+        if case .retry = IngestOutcome.from(status: 200, body: nil, sent: 3) {} else { XCTFail("empty 200 must retry") }
+        let short = Data(#"{"received":2,"results":[],"stored":2,"invalid":0}"#.utf8)
+        if case .retry = IngestOutcome.from(status: 200, body: short, sent: 3) {} else { XCTFail("a count mismatch must retry") }
     }
 }

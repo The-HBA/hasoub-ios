@@ -27,7 +27,7 @@ struct SendToHasoubIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        let result = CaptureStore.shared.capture(sender: sender, body: text, date: date)
+        let result = try CaptureStore.shared.capture(sender: sender, body: text, date: date)
         return .result(value: CaptureStore.describe(result))
     }
 }

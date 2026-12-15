@@ -25,6 +25,8 @@ public enum PairingError: Error, Equatable, CustomStringConvertible {
     case badURL
     case insecureURL
     case reservedHeader(String)
+    case badHeader(String)
+    case notIngestPath
 
     public var description: String {
         switch self {
@@ -34,6 +36,8 @@ public enum PairingError: Error, Equatable, CustomStringConvertible {
         case .badURL: return "The address in the pairing code is not valid."
         case .insecureURL: return "The address must start with https:// (plain http is allowed only for a local network address)."
         case .reservedHeader(let h): return "The pairing code sets the header \(h), which the app sets itself."
+        case .badHeader(let h): return "The header \(h) in the pairing code has no text value."
+        case .notIngestPath: return "The address must be hasoub's ingest address, ending in /ingest."
         }
     }
 }
@@ -53,6 +57,9 @@ public enum PairingParser {
         guard let url = URL(string: urlText), let scheme = url.scheme?.lowercased(), url.host != nil else {
             throw PairingError.badURL
         }
+        if url.user != nil || url.password != nil { throw PairingError.badURL }
+        if url.query != nil || url.fragment != nil { throw PairingError.badURL }
+        if !url.path.hasSuffix("/ingest") { throw PairingError.notIngestPath }
         if scheme == "http" {
             guard isLocal(url.host ?? "") else { throw PairingError.insecureURL }
         } else if scheme != "https" {
@@ -62,7 +69,10 @@ public enum PairingParser {
         var headers: [String: String] = [:]
         if let raw = dict["headers"] as? [String: Any] {
             for (name, value) in raw {
-                guard let value = value as? String else { continue }
+                guard let value = value as? String else { throw PairingError.badHeader(name) }
+                if name.isEmpty || name.contains(where: { $0 == ":" || $0.isWhitespace || $0.isNewline }) || value.contains(where: \.isNewline) {
+                    throw PairingError.badHeader(name)
+                }
                 if reserved.contains(name.lowercased()) { throw PairingError.reservedHeader(name) }
                 headers[name] = value
             }
@@ -74,8 +84,16 @@ public enum PairingParser {
     static func isLocal(_ host: String) -> Bool {
         let h = host.lowercased()
         if h == "localhost" || h.hasSuffix(".local") || h.hasSuffix(".lan") || h.hasSuffix(".home.arpa") { return true }
-        let parts = h.split(separator: ".").compactMap { Int($0) }
-        guard parts.count == 4 else { return false }
+        // Exactly four plain decimal parts, each 0...255, no signs or leading zeros:
+        // "10.0.0.1.evil.com" or "1.2.3.4.5" are names, not private addresses.
+        let raw = h.split(separator: ".", omittingEmptySubsequences: false)
+        guard raw.count == 4 else { return false }
+        var parts: [Int] = []
+        for r in raw {
+            guard !r.isEmpty, r.count <= 3, r.allSatisfy({ $0.isASCII && $0.isNumber }),
+                  r == "0" || !r.hasPrefix("0"), let n = Int(r), n <= 255 else { return false }
+            parts.append(n)
+        }
         switch (parts[0], parts[1]) {
         case (10, _), (127, _), (192, 168): return true
         case (172, let b) where (16...31).contains(b): return true
