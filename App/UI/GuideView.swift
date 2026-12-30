@@ -1,4 +1,5 @@
 import SwiftUI
+import HasoubCore
 
 /// The Shortcut and automation steps, shown inside the app.
 struct GuideView: View {
@@ -14,16 +15,37 @@ struct GuideView: View {
 
     var body: some View {
         NavigationStack {
-            List(steps, id: \.0) { step in
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(step.0).font(.headline)
-                    Text(step.1).font(.callout)
+            List {
+                Section {
+                    NavigationLink("Shortcut for the chat export") { ShortcutView() }
                 }
-                .padding(.vertical, 4)
+                ForEach(steps, id: \.0) { step in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(step.0).font(.headline)
+                        Text(step.1).font(.callout)
+                    }
+                    .padding(.vertical, 4)
+                }
             }
             .navigationTitle("Shortcut setup")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+    }
+}
+
+/// The chat export's Shortcut, built once by hand.
+struct ShortcutView: View {
+    var body: some View {
+        List {
+            Section("The Shortcut") {
+                ForEach(Array(ShortcutGuide.steps.enumerated()), id: \.offset) { index, step in
+                    Text("\(index + 1). \(step)").font(.callout)
+                }
+            }
+            Section("The automation") { Text(ShortcutGuide.trigger).font(.callout) }
+        }
+        .navigationTitle("Export Shortcut")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

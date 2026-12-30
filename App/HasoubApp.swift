@@ -1,5 +1,6 @@
 import SwiftUI
 import UserNotifications
+import HasoubCore
 
 @main
 struct HasoubApp: App {
@@ -24,6 +25,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        // Also runs when iOS starts the app for a Shortcut action. A lock voids the current run of
+        // an export; the unlock starts reading again, if hasoub is still in memory then.
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIApplication.protectedDataWillBecomeUnavailableNotification,
+                           object: nil, queue: nil) { _ in
+            Task { await ExportLock.locked() }
+        }
+        center.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification,
+                           object: nil, queue: nil) { _ in
+            Task { await ExportLock.unlocked() }
+        }
         return true
     }
 

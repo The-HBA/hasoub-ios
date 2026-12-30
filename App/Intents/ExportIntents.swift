@@ -1,9 +1,11 @@
 import AppIntents
 import Foundation
 import HasoubCore
+import UIKit
 import UserNotifications
 
-// The chat export actions. One Shortcut run reads one page; "Finish import page" posts a silent
+// The chat export actions. A locked phone may answer Find Message with nothing, so no run counts
+// while the phone's protected data is closed. One Shortcut run reads one page; "Finish import page" posts a silent
 // notification, and the Shortcut's automation starts the next run from it. In one run that reads
 // several pages iOS asks for permission again for every page.
 
@@ -17,6 +19,40 @@ extension ChatList {
     static let shared = ChatList(file: FileManager.default
         .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("chat-list.json"))
+}
+
+/// What a locked phone does to a running export. The decisions are in ImportJob.
+enum ExportLock {
+    static func isLocked() async -> Bool {
+        await MainActor.run { !UIApplication.shared.isProtectedDataAvailable }
+    }
+
+    static func locked() async {
+        let now = Date()
+        _ = try? await ChatExport.shared.withJob { $0.noteLock(now: now) }
+        await retryLater()
+    }
+
+    static func unlocked() async {
+        _ = try? await ChatExport.shared.withJob { $0.noteUnlock() }
+        guard let job = try? await ChatExport.shared.state().job, job.running, job.held else { return }
+        await PageSignal.clear()
+        try? await PageSignal.send()
+    }
+
+    /// Whether the unlock starts anything by itself is unknown, so ask again at growing intervals.
+    /// Returns false when nothing is held.
+    @discardableResult
+    static func retryLater() async -> Bool {
+        guard let job = try? await ChatExport.shared.state().job, job.running, job.held else { return false }
+        await PageSignal.clear()
+        if await isLocked() || job.lockIsFresh(now: Date()) {
+            for delay in job.retryDelays { try? await PageSignal.send(after: delay) }
+        } else {
+            try? await PageSignal.send()
+        }
+        return true
+    }
 }
 
 /// The notifications that start the Shortcut.
@@ -35,7 +71,7 @@ enum PageSignal {
     static func send(after seconds: TimeInterval = 1) async throws {
         let content = UNMutableNotificationContent()
         content.title = "hasoub import"
-        content.body = "Next page"
+        content.body = "Reading goes on"
         content.interruptionLevel = .passive
         try await UNUserNotificationCenter.current().add(UNNotificationRequest(
             identifier: prefix + UUID().uuidString, content: content,
@@ -80,14 +116,15 @@ struct BeginImportPageIntent: AppIntent {
     static var openAppWhenRun = false
 
     func perform() async throws -> some IntentResult & ReturnsValue<Int> {
-        let now = Date()
+        let now = Date(), locked = await ExportLock.isLocked()
         let begun = try await ExportIntentError.wrap {
             try await ChatExport.shared.withJob { job -> (page: Int, running: Bool, stopped: Bool) in
                 let before = job.running
-                let page = job.beginPage(now: now)
+                let page = job.beginPage(now: now, locked: locked)
                 return (page, job.running, before && !job.running)
             }
         }
+        if await ExportLock.retryLater() { return .result(value: 0) }
         await PageSignal.clear()
         // If this run breaks, start the page again in ten minutes.
         if begun?.running == true { try? await PageSignal.send(after: 600) }
@@ -142,6 +179,8 @@ struct SaveChatListIntent: AppIntent {
     static var parameterSummary: some ParameterSummary { Summary("Save chat list \(\.$names)") }
 
     func perform() async throws -> some IntentResult {
+        // A locked phone may list no chats: keep the request open for the next run.
+        if await ExportLock.isLocked() { return .result() }
         let names = names ?? [], now = Date()
         try await ExportIntentError.wrap { try await ChatList.shared.receive(names, now: now) }
         await PageSignal.clear()
@@ -169,8 +208,9 @@ struct MessagesToReadIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ReturnsValue<[Int]> {
         let count = count, page = page, names = names ?? [], now = Date()
+        let locked = await ExportLock.isLocked()
         let positions = try await ExportIntentError.wrap {
-            try await ChatExport.shared.withJob { $0.positions(page: page, count: count, names: names, now: now) }
+            try await ChatExport.shared.withJob { $0.positions(page: page, count: count, names: names, now: now, locked: locked) }
         }
         return .result(value: positions ?? [])
     }
@@ -204,8 +244,10 @@ struct FinishImportPageIntent: AppIntent {
     static var parameterSummary: some ParameterSummary { Summary("Finish import page \(\.$page)") }
 
     func perform() async throws -> some IntentResult {
-        let page = page
-        let next = try await ExportIntentError.wrap { try await ChatExport.shared.withJob { $0.finishPage(page) } }
+        let page = page, now = Date(), locked = await ExportLock.isLocked()
+        let next = try await ExportIntentError.wrap {
+            try await ChatExport.shared.withJob { $0.finishPage(page, now: now, locked: locked) }
+        }
         switch next {
         case .page?:
             await PageSignal.clear()
@@ -216,6 +258,8 @@ struct FinishImportPageIntent: AppIntent {
         case .failed?:
             await PageSignal.clear()
             try? await PageSignal.tell("The export stopped. Open hasoub.")
+        case .held?:
+            await ExportLock.retryLater()
         case .nothing?, nil:
             break
         }

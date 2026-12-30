@@ -6,9 +6,11 @@ struct ContentView: View {
     @State private var showPair = false
     @State private var showGuide = false
     @State private var confirmUnpair = false
+    @State private var path: [String] = []
+    @State private var routed = false
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 Section("hasoub") {
                     if let p = store.pairing {
@@ -49,7 +51,7 @@ struct ContentView: View {
                 }
 
                 Section("Chat export") {
-                    NavigationLink("Export chats to a file") { ExportView() }
+                    NavigationLink("Export chats to a file", value: "export")
                 }
 
                 Section("App") {
@@ -89,6 +91,15 @@ struct ContentView: View {
                 }
             }
             .navigationTitle("hasoub")
+            .navigationDestination(for: String.self) { _ in ExportView() }
+            .task {
+                // Once per launch: an export under way or done opens straight away.
+                guard !routed else { return }
+                routed = true
+                let job = (try? await ChatExport.shared.state())?.job
+                let has = await ChatExport.shared.hasMessages()
+                if ExportScreen.of(job: job, hasMessages: has) != .setup && path.isEmpty { path = ["export"] }
+            }
             .refreshable { store.reload() }
             .sheet(isPresented: $showPair) { PairView().environmentObject(store) }
             .sheet(isPresented: $showGuide) { GuideView() }

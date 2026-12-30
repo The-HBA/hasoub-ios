@@ -32,9 +32,9 @@ final class ImportJobTests: XCTestCase {
         XCTAssertTrue(job.finished)
         XCTAssertTrue(inRange.isSubset(of: opened))
         XCTAssertEqual(job.overfull, 0)
-        XCTAssertEqual(job.progress, 1)
+        XCTAssertEqual(job.percent, 100)
         print("7 years, \(dates.count) messages: \(runs) runs")
-        XCTAssertLessThan(runs, 400)
+        XCTAssertLessThan(runs, 420)
     }
 
     func testEmptyHistoryIsQuick() {
@@ -55,7 +55,7 @@ final class ImportJobTests: XCTestCase {
         var job = ImportJob(wanted: ["a"], start: start, end: start.addingTimeInterval(day), lastPage: 0)
         var now = job.end
         XCTAssertEqual(job.beginPage(now: now), 1)
-        _ = job.positions(page: 1, count: 10, names: names(10), now: now)
+        _ = job.positions(page: 1, count: 11, names: names(11), now: now)
         for n in 2...ImportJob.maxAttempts {
             now += 600
             XCTAssertEqual(job.beginPage(now: now), n)
@@ -75,14 +75,14 @@ final class ImportJobTests: XCTestCase {
         var job = ImportJob(wanted: ["a"], start: start, end: start.addingTimeInterval(100 * day))
         let now = job.end
         let a = job.beginPage(now: now)
-        _ = job.positions(page: a, count: 10, names: names(10), now: now)
+        _ = job.positions(page: a, count: 11, names: names(11), now: now)
         XCTAssertEqual(job.beginPage(now: now + 60), 0)         // A still works: nobody takes its page
         let b = job.beginPage(now: now + 600)                   // A was quiet too long
-        _ = job.positions(page: b, count: 10, names: names(10), now: now + 600)
+        _ = job.positions(page: b, count: 11, names: names(11), now: now + 600)
         XCTAssertEqual(job.finishPage(b), .page)
         let reached = job.from
         let c = job.beginPage(now: now + 601)
-        _ = job.positions(page: c, count: 10, names: names(10), now: now + 601)
+        _ = job.positions(page: c, count: 11, names: names(11), now: now + 601)
         XCTAssertEqual(job.finishPage(a), .nothing)
         XCTAssertEqual(job.finishPage(0), .nothing)
         XCTAssertEqual(job.from, reached)

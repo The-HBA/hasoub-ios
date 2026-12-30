@@ -90,7 +90,8 @@ public actor ChatExport {
         guard state.job != nil else { return .noExport }
         let now = Date()
         guard let message = ImportMessage.parse(text) else {
-            state.unreadable += 1
+            // A locked phone hands over empty messages; that run is read again.
+            if state.job?.held != true { state.unreadable += 1 }
             state.job?.note(readable: false, now: now)
             try save(state)
             return .unreadable

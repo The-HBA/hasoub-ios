@@ -28,6 +28,20 @@ dates of each page and halves a page that is too full. A broken run is repeated,
 continues where it stopped. Needs iOS 27 (the notification automation); on iOS 26 the Shortcut can be
 run by hand once per page.
 
+The app shows the export one step per screen: chats, dates, start, progress (the date reached and a
+percentage; Pause, Continue, Stop) and the finished file. The screen stays on while it reads and
+hasoub is in front.
+
+A locked phone may answer a search with nothing, which must not pass for dates without messages. While
+the phone's protected data is closed no run counts, a lock voids the run under way, and an empty run
+just before a lock is read again. Reading goes on after unlocking; in case nothing starts it then, the
+app retries after 1, 5, 15 and 30 minutes, later less often, or at once when hasoub is opened. How iOS
+really behaves here has not been verified on a phone.
+
+If Find Message's Limit is lower than 500, a cut-off run looks complete. A round count (10, 15, ...)
+that no run has passed is therefore read again in two halves of the dates; if the same count comes back,
+the app says to fix the limit. A lower limit that is not a multiple of 5 is not detected.
+
 Layout, oldest first:
 
 ```
@@ -40,7 +54,7 @@ The Shortcut hands over the chat names of a page and opens only the messages of 
 names do not line up with the messages, it opens the whole page, and the app drops the other chats' messages
 without saving them. The list of chat names stays on the iPhone. A message read twice is written
 once. The export stays in the app until you delete it or start a new one; it is not backed up and is
-never sent anywhere by the app.
+never sent anywhere by the app unless you share it.
 
 ### The Shortcut
 
@@ -63,9 +77,9 @@ never sent anywhere by the app.
 17. Save import message (hasoub): Text. Then End Repeat.
 18. Finish import page (hasoub): Page = Begin import page.
 
-Then add the automation "When I receive a notification from hasoub", with no filter, running at once without asking. It starts the Shortcut again for every page. The app sends these notifications silently.
+Then add the automation "When I receive a notification from hasoub", with no filter, running at once without asking. It starts the Shortcut again for the next messages. The app sends these notifications silently.
 
-Then open hasoub > Export chats to a file, tap Choose chats > Scan chats, pick the chats and the dates, and
+Then open hasoub > Export chats to a file, tap Scan chats, pick the chats, tap Next, pick the dates, and
 tap Start export. Choose Always Allow when iOS asks. Keep the phone unlocked and charging during a long
 export. Every message is saved as it is read: Pause keeps what is there, and Continue goes on.
 

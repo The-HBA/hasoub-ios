@@ -1,10 +1,13 @@
 import SwiftUI
 import HasoubCore
 
-/// The phone's chats, read once by the Shortcut, to tick the ones to export.
+/// Step 1: the phone's chats, read once by the Shortcut, to tick the ones to export.
 struct ChatPickerView: View {
     @Binding var chosen: [String]
-    let exportRunning: Bool
+    let next: () -> Void
+
+    /// Set once the Shortcut has answered: its setup then moves out of the way.
+    @AppStorage("shortcutWorked") private var shortcutWorked = false
 
     @State private var list = ChatList.Content()
     @State private var search = ""
@@ -22,22 +25,32 @@ struct ChatPickerView: View {
 
     var body: some View {
         List {
-            Section {
-                Button {
-                    scan()
-                } label: {
-                    HStack {
-                        Text(scanning ? "Scanning..." : list.names.isEmpty ? "Scan chats" : "Scan again")
-                        if scanning { Spacer(); ProgressView() }
-                    }
+            if !shortcutWorked {
+                Section {
+                    NavigationLink("Set up the Shortcut") { ShortcutView() }
+                } footer: {
+                    Text("First time? Only the Shortcuts app can read messages, so build its Shortcut once. Then scan your chats.")
                 }
-                .disabled(scanning || exportRunning)
+            }
+
+            Section {
+                if !list.names.isEmpty || scanning {
+                    Button {
+                        scan()
+                    } label: {
+                        HStack {
+                            Text(scanning ? "Scanning..." : "Scan again")
+                            if scanning { Spacer(); ProgressView() }
+                        }
+                    }
+                    .disabled(scanning)
+                }
                 if scanning { Button("Stop scanning") { stop() } }
                 if let problem { Text(problem).font(.callout).foregroundStyle(.red) }
+            } header: {
+                Text("Step 1 of 3")
             } footer: {
-                if exportRunning {
-                    Text("Pause the export to scan.")
-                } else if let at = list.scannedAt {
+                if let at = list.scannedAt {
                     Text(list.names.isEmpty
                          ? "The scan returned no names. Check \"Save chat list\" in the Shortcut."
                          : "\(list.names.count) chats, scanned \(at.formatted(date: .abbreviated, time: .shortened)). The names stay on this iPhone.")
@@ -79,9 +92,23 @@ struct ChatPickerView: View {
                     }
                 }
             }
+
+            if shortcutWorked {
+                Section { NavigationLink("Set up the Shortcut") { ShortcutView() } }
+            }
         }
         .searchable(text: $search, prompt: "Search chats")
-        .navigationTitle("Choose chats")
+        .stepBar(back: nil) {
+            if list.names.isEmpty && chosen.isEmpty {
+                Button { scan() } label: { Text(scanning ? "Scanning..." : "Scan chats").stepButton() }
+                    .disabled(scanning)
+            } else {
+                Button(action: next) { Text("Next").stepButton() }
+                    .disabled(chosen.isEmpty)
+                    .opacity(chosen.isEmpty ? 0.4 : 1)
+            }
+        }
+        .keepsScreenOn(scanning)
         .task {
             await load()
             while !Task.isCancelled {
@@ -140,6 +167,8 @@ struct ChatPickerView: View {
         do {
             list = try await ChatList.shared.content()
             if scanning && scanStarted == nil { scanStarted = list.requestedAt }
+            let begun = (try? await ChatExport.shared.state())?.job?.begun == true
+            if !list.names.isEmpty || begun { shortcutWorked = true }
         } catch { problem = error.localizedDescription }
     }
 }
