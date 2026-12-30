@@ -48,6 +48,10 @@ struct ContentView: View {
                     .disabled(store.sending || store.pairing == nil || store.file.queue.waiting.isEmpty)
                 }
 
+                Section("Chat export") {
+                    NavigationLink("Export chats to a file") { ExportView() }
+                }
+
                 Section("App") {
                     LabeledContent("Version", value: AppInfo.version)
                     if let days = AppInfo.daysUntilExpiry {
