@@ -246,6 +246,38 @@ final class StepsTests: XCTestCase {
 }
 
 final class LockGraceTests: XCTestCase {
+    /// Going back after a lock counts some messages twice; that must not look like a lower limit.
+    func testALockWhileAStretchIsCheckedRaisesNoWarning() {
+        let dates = (0..<50).flatMap { [start.addingTimeInterval(4 * day + Double($0) * 60),
+                                        start.addingTimeInterval(6 * day + Double($0) * 60)] }
+        for lockAfter in 1...12 {
+            var j = job(days: 30)
+            var now = j.end
+            var found = Set<Date>()
+            var runs = 0
+            while j.running && runs < 200 {
+                runs += 1
+                now += 25
+                let n = j.beginPage(now: now)
+                let from = j.pageStart(now: now), to = j.pageEnd(now: now)
+                let hits = dates.filter { $0 > from && $0 < to }
+                if !j.positions(page: n, count: hits.count, names: hits.map { _ in "a" }, now: now).isEmpty {
+                    found.formUnion(hits)
+                    j.note(readable: true, now: now)
+                }
+                _ = j.finishPage(n, now: now)
+                if runs == lockAfter {
+                    j.noteLock(now: now + 5)
+                    j.noteUnlock()
+                    now += 60
+                }
+            }
+            XCTAssertTrue(j.finished, "lock after run \(lockAfter)")
+            XCTAssertEqual(found.count, 100, "lock after run \(lockAfter)")
+            XCTAssertNil(j.cutOffAt, "lock after run \(lockAfter)")
+        }
+    }
+
     /// Data still looks readable for some seconds after a lock: no run may start then.
     func testNoRunStartsRightAfterALock() {
         var j = job()

@@ -159,7 +159,8 @@ public struct ImportJob: Codable, Equatable, Sendable {
             pages = first.pages
             lookedAt = first.lookedAt
             witnesses = 0
-            if let probe, from < probe.from { self.probe = nil }
+            // What is read again would be added up twice; a real limit starts a new check by itself.
+            probe = nil
         }
         recentEmpty = []
     }
