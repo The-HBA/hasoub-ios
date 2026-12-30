@@ -101,7 +101,7 @@ struct ExportView: View {
 
     private var checkStep: some View {
         var replaces = false
-        if case .export = replacing { replaces = true }
+        if case .export? = replacing { replaces = true }
         if replacing == .unreadable { replaces = true }
         return List {
             problemSection
@@ -114,7 +114,7 @@ struct ExportView: View {
             } footer: {
                 Text("Keep hasoub open and the phone unlocked and charging.")
             }
-            if case .export(let url, let old) = replacing {
+            if case .export(let url, let old)? = replacing {
                 Section("Already on this iPhone") {
                     Text("This replaces the export on this iPhone: \(old.count) messages, \(day(old.first)) to \(day(old.last)).")
                     ShareLink("Save it first", item: url)

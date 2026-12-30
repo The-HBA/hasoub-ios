@@ -110,7 +110,7 @@ struct ChatPickerView: View {
                     .opacity(chosen.isEmpty ? 0.4 : 1)
             }
         }
-        .onChange(of: scanning) { _, on in isScanning = on }
+        .onChange(of: scanning, initial: true) { _, on in isScanning = on }
         .onDisappear { isScanning = false }
         .task {
             await load()

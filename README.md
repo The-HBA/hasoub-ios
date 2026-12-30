@@ -38,9 +38,13 @@ just before a lock is read again. Reading goes on after unlocking; in case nothi
 app retries after 1, 5, 15 and 30 minutes, later less often, or at once when hasoub is opened. How iOS
 really behaves here has not been verified on a phone.
 
+If the newest dates come back empty, they are read once more, at least 15 seconds later, before the
+export counts as finished.
+
 If Find Message's Limit is lower than 500, a cut-off run looks complete. A round count (10, 15, ...)
-that no run has passed is therefore read again in two halves of the dates; if the same count comes back,
-the app says to fix the limit. A lower limit that is not a multiple of 5 is not detected.
+that no run has passed is therefore read again in smaller stretches of dates. If those hold more, the
+app says to fix the limit; after three times that they hold no more, the count is taken as genuine.
+A lower limit that is not a multiple of 5, or below 10, is not detected.
 
 Layout, oldest first:
 
