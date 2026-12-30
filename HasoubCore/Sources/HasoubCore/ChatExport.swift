@@ -34,6 +34,8 @@ public enum AddOutcome: Equatable, Sendable {
     case added
     case otherChat
     case unreadable
+    /// The export was deleted while a run was still going.
+    case noExport
 }
 
 /// The chat export on disk: messages are appended one JSON line each (the file is never rewritten
@@ -85,15 +87,18 @@ public actor ChatExport {
     @discardableResult
     public func add(handedOver text: String) throws -> AddOutcome {
         var state = try load()
+        guard state.job != nil else { return .noExport }
+        let now = Date()
         guard let message = ImportMessage.parse(text) else {
             state.unreadable += 1
-            try prepare()
+            state.job?.note(readable: false, now: now)
             try save(state)
             return .unreadable
         }
         let outcome = try add(message)
         if outcome == .added {
             state.saved += 1
+            state.job?.note(readable: true, now: now)
             try save(state)
         }
         return outcome
@@ -102,9 +107,9 @@ public actor ChatExport {
     /// Appends one message. Overlapping pages may add it twice; the text file keeps it once.
     @discardableResult
     public func add(_ message: ExportMessage) throws -> AddOutcome {
+        guard let wanted = try load().job?.wanted else { return .noExport }
         try prepare()
-        let wanted = try load().job?.wanted ?? []
-        if !wanted.isEmpty && !Senders.matches(message.chat, wanted) { return .otherChat }
+        if !Senders.matches(message.chat, wanted) { return .otherChat }
         var line = try JSONEncoder().encode(message)
         line.append(0x0A)
         if !FileManager.default.fileExists(atPath: log.path) {
@@ -124,6 +129,11 @@ public actor ChatExport {
     }
 
     // MARK: reading
+
+    /// Also true for an export of an older version of the app, whose state cannot be read.
+    public func hasMessages() -> Bool {
+        FileManager.default.fileExists(atPath: log.path)
+    }
 
     public func state() throws -> ExportState { try load() }
 

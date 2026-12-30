@@ -29,7 +29,9 @@ struct ExportView: View {
                     .textInputAutocapitalization(.never)
                 DatePicker("From", selection: $from, in: ...Date(), displayedComponents: .date)
                 Button("Start export") {
-                    if state.saved > 0 { confirmStart = true } else { start() }
+                    Task {
+                        if await ChatExport.shared.hasMessages() { confirmStart = true } else { start() }
+                    }
                 }
                 .disabled(working || running || Senders.parse(senders).isEmpty)
             } header: {

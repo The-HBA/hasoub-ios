@@ -32,12 +32,12 @@ enum PageSignal {
             trigger: UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)))
     }
 
-    static func ready() async throws {
+    static func tell(_ text: String) async throws {
         let content = UNMutableNotificationContent()
         content.title = "hasoub export"
-        content.body = "The export is ready."
+        content.body = text
         try await UNUserNotificationCenter.current().add(UNNotificationRequest(
-            identifier: "import-ready", content: content, trigger: nil))
+            identifier: "import-news", content: content, trigger: nil))
     }
 
     /// Removes waiting restarts and the used page notifications.
@@ -64,21 +64,37 @@ struct ExportIntentError: Error, CustomLocalizedStringResourceConvertible {
     }
 }
 
+struct BeginImportPageIntent: AppIntent {
+    static var title: LocalizedStringResource = "Begin import page"
+    static var description = IntentDescription("Begins one page of the chat export and returns its number.")
+    static var openAppWhenRun = false
+
+    func perform() async throws -> some IntentResult & ReturnsValue<Int> {
+        let now = Date()
+        let begun = try await ExportIntentError.wrap {
+            try await ChatExport.shared.withJob { job -> (page: Int, running: Bool, stopped: Bool) in
+                let before = job.running
+                let page = job.beginPage(now: now)
+                return (page, job.running, before && !job.running)
+            }
+        }
+        await PageSignal.clear()
+        // If this run breaks, start the page again in ten minutes.
+        if begun?.running == true { try? await PageSignal.send(after: 600) }
+        if begun?.stopped == true { try? await PageSignal.tell("The export stopped. Open hasoub.") }
+        return .result(value: begun?.page ?? 0)
+    }
+}
+
 struct ImportFromDateIntent: AppIntent {
     static var title: LocalizedStringResource = "Import from date"
-    static var description = IntentDescription("Begins one page of the chat export and returns the date to search after.")
+    static var description = IntentDescription("Returns the date to search after.")
     static var openAppWhenRun = false
 
     func perform() async throws -> some IntentResult & ReturnsValue<Date> {
         let now = Date()
-        let date = try await ExportIntentError.wrap {
-            try await ChatExport.shared.withJob { $0.beginPage(now: now) }
-        }
-        await PageSignal.clear()
-        let running = try await ExportIntentError.wrap { try await ChatExport.shared.state().job?.running ?? false }
-        // If this run breaks, start the page again in ten minutes.
-        if running { try? await PageSignal.send(after: 600) }
-        return .result(value: date ?? now.addingTimeInterval(86_400))
+        let job = try await ExportIntentError.wrap { try await ChatExport.shared.state().job }
+        return .result(value: job?.pageStart(now: now) ?? now.addingTimeInterval(86_400))
     }
 }
 
@@ -113,12 +129,15 @@ struct MessagesToReadIntent: AppIntent {
     @Parameter(title: "Count")
     var count: Int
 
-    static var parameterSummary: some ParameterSummary { Summary("Messages to read of \(\.$count)") }
+    @Parameter(title: "Page")
+    var page: Int
+
+    static var parameterSummary: some ParameterSummary { Summary("Messages to read of \(\.$count) in page \(\.$page)") }
 
     func perform() async throws -> some IntentResult & ReturnsValue<[Int]> {
-        let count = count
+        let count = count, page = page, now = Date()
         let positions = try await ExportIntentError.wrap {
-            try await ChatExport.shared.withJob { $0.positions(count: count) }
+            try await ChatExport.shared.withJob { $0.positions(page: page, count: count, now: now) }
         }
         return .result(value: positions ?? [])
     }
@@ -146,15 +165,24 @@ struct FinishImportPageIntent: AppIntent {
     static var description = IntentDescription("Ends the page and starts the next one with a silent notification.")
     static var openAppWhenRun = false
 
+    @Parameter(title: "Page")
+    var page: Int
+
+    static var parameterSummary: some ParameterSummary { Summary("Finish import page \(\.$page)") }
+
     func perform() async throws -> some IntentResult {
-        let next = try await ExportIntentError.wrap { try await ChatExport.shared.withJob { $0.finishPage() } }
+        let page = page
+        let next = try await ExportIntentError.wrap { try await ChatExport.shared.withJob { $0.finishPage(page) } }
         switch next {
         case .page?:
             await PageSignal.clear()
             try await PageSignal.send()
         case .done?:
             await PageSignal.clear()
-            try? await PageSignal.ready()
+            try? await PageSignal.tell("The export is ready.")
+        case .failed?:
+            await PageSignal.clear()
+            try? await PageSignal.tell("The export stopped. Open hasoub.")
         case .nothing?, nil:
             break
         }

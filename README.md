@@ -42,21 +42,22 @@ never sent anywhere by the app.
 
 ### The Shortcut
 
-1. Import from date (hasoub).
-2. Import to date (hasoub).
-3. Find Message, All are true: Date is after "Import from date"; Date is before "Import to date". Sort by Date, Oldest First. Limit on, 500.
-4. Count Items in Message.
-5. Import senders (hasoub).
-6. Messages to read (hasoub): Count.
-7. Repeat with each item in "Messages to read". Steps 8 to 14 are inside it.
-8. Get Item at Index "Repeat Item" from Message.
-9. Match "Import senders" in Item from List > Conversation.
-10. If Matches has any value. Steps 11 to 14 are inside it.
-11. Format Date: Item from List > Date. Date Format: ISO 8601, Include ISO 8601 Time on.
-12. Dictionary, three Text rows: chat = Item from List > Conversation; date = Formatted Date; body = Item from List > Body.
-13. Text: Dictionary.
-14. Save import message (hasoub): Text. Then End If, End Repeat.
-15. Finish import page (hasoub), after End Repeat.
+1. Begin import page (hasoub).
+2. Import from date (hasoub).
+3. Import to date (hasoub).
+4. Find Message, All are true: Date is after "Import from date"; Date is before "Import to date". Sort by Date, Oldest First. Limit on, 500.
+5. Count Items in Message.
+6. Import senders (hasoub).
+7. Messages to read (hasoub): Count, and Page = Begin import page.
+8. Repeat with each item in "Messages to read". Steps 9 to 15 are inside it.
+9. Get Item at Index "Repeat Item" from Message.
+10. Match "Import senders" in Item from List > Conversation.
+11. If Matches has any value. Steps 12 to 15 are inside it.
+12. Format Date: Item from List > Date. Date Format: ISO 8601, Include ISO 8601 Time on.
+13. Dictionary, three Text rows: chat = Item from List > Conversation; date = Formatted Date; body = Item from List > Body.
+14. Text: Dictionary.
+15. Save import message (hasoub): Text. Then End If, End Repeat.
+16. Finish import page (hasoub), after End Repeat: Page = Begin import page.
 
 Then add the automation "When I receive a notification from hasoub", with no filter, running at once without asking. It starts the Shortcut again for every page. The app sends these notifications silently.
 

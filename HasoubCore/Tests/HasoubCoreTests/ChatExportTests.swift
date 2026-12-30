@@ -11,10 +11,11 @@ final class ImportJobTests: XCTestCase {
         let all = dates.sorted()
         while runs < maxRuns {
             runs += 1
-            let a = job.beginPage(now: job.end), b = job.pageEnd(now: job.end)
+            let n = job.beginPage(now: job.end)
+            let a = job.pageStart(now: job.end), b = job.pageEnd(now: job.end)
             let page = Array(all.filter { $0 > a && $0 < b }.prefix(ImportJob.pageLimit))
-            for p in job.positions(count: page.count) { opened.insert(page[p - 1]) }
-            if job.finishPage() != .page { break }
+            for p in job.positions(page: n, count: page.count, now: job.end) { opened.insert(page[p - 1]) }
+            if job.finishPage(n) != .page { break }
         }
         return (opened, runs)
     }
@@ -48,27 +49,64 @@ final class ImportJobTests: XCTestCase {
         XCTAssertGreaterThan(job.overfull, 0)
     }
 
-    func testBrokenRunIsRepeatedThenPauses() {
+    func testBrokenRunIsRepeatedThenStops() {
         var job = ImportJob(wanted: ["a"], start: start, end: start.addingTimeInterval(day))
-        let first = job.beginPage(now: job.end)
-        _ = job.positions(count: 10)
-        for _ in 1..<ImportJob.maxAttempts { XCTAssertEqual(job.beginPage(now: job.end), first) }
-        XCTAssertTrue(job.running)
-        XCTAssertGreaterThan(job.beginPage(now: job.end), job.end)
+        var now = job.end
+        XCTAssertEqual(job.beginPage(now: now), 1)
+        _ = job.positions(page: 1, count: 10, now: now)
+        for n in 2...ImportJob.maxAttempts {
+            now += 600
+            XCTAssertEqual(job.beginPage(now: now), n)
+            XCTAssertEqual(job.pageStart(now: now), start.addingTimeInterval(-1))
+        }
+        now += 600
+        XCTAssertEqual(job.beginPage(now: now), 0)
         XCTAssertTrue(job.stuck)
         XCTAssertFalse(job.running)
+        XCTAssertGreaterThan(job.pageStart(now: now), now)
         job.resume()
-        XCTAssertEqual(job.beginPage(now: job.end), first)
+        XCTAssertGreaterThan(job.beginPage(now: now), 0)
+        XCTAssertEqual(job.from, start)
+    }
+
+    func testLateRunCannotFinishAnotherRunsPage() {
+        var job = ImportJob(wanted: ["a"], start: start, end: start.addingTimeInterval(100 * day))
+        let now = job.end
+        let a = job.beginPage(now: now)
+        _ = job.positions(page: a, count: 10, now: now)
+        XCTAssertEqual(job.beginPage(now: now + 60), 0)         // A still works: nobody takes its page
+        let b = job.beginPage(now: now + 600)                   // A was quiet too long
+        _ = job.positions(page: b, count: 10, now: now + 600)
+        XCTAssertEqual(job.finishPage(b), .page)
+        let reached = job.from
+        let c = job.beginPage(now: now + 601)
+        _ = job.positions(page: c, count: 10, now: now + 601)
+        XCTAssertEqual(job.finishPage(a), .nothing)
+        XCTAssertEqual(job.finishPage(0), .nothing)
+        XCTAssertEqual(job.from, reached)
+        XCTAssertEqual(job.finishPage(c), .page)
     }
 
     func testPausedOrOutOfOrderDoesNotMove() {
         var job = ImportJob(wanted: ["a"], start: start, end: start.addingTimeInterval(day))
-        XCTAssertEqual(job.finishPage(), .nothing)
-        _ = job.beginPage(now: job.end)
-        XCTAssertEqual(job.finishPage(), .nothing)      // no count arrived
+        XCTAssertEqual(job.finishPage(0), .nothing)
+        let n = job.beginPage(now: job.end)
+        XCTAssertEqual(job.finishPage(n), .nothing)      // no count arrived
         job.pause()
-        XCTAssertEqual(job.positions(count: 3), [])
-        XCTAssertEqual(job.finishPage(), .nothing)
+        XCTAssertEqual(job.positions(page: n, count: 3, now: job.end), [])
+        job.resume()
+        XCTAssertEqual(job.positions(page: n, count: 3, now: job.end), [])
+        XCTAssertEqual(job.finishPage(n), .nothing)
+        XCTAssertEqual(job.from, start)
+    }
+
+    func testUnreadablePageStopsWithoutMoving() {
+        var job = ImportJob(wanted: ["a"], start: start, end: start.addingTimeInterval(day))
+        let n = job.beginPage(now: job.end)
+        _ = job.positions(page: n, count: 2, now: job.end)
+        job.note(readable: false, now: job.end)
+        XCTAssertEqual(job.finishPage(n), .failed)
+        XCTAssertFalse(job.running)
         XCTAssertEqual(job.from, start)
     }
 
@@ -146,12 +184,19 @@ final class ChatExportTests: XCTestCase {
 
     func testStartAndDeleteEmptyTheExport() async throws {
         let export = ChatExport(directory: directory)
-        try await export.add(message(1, "a"))
+        let early = try await export.add(message(1, "a"))
+        XCTAssertEqual(early, .noExport)
         try await export.start(wanted: ["alp"], from: Date(timeIntervalSince1970: 0), to: Date(timeIntervalSince1970: 1000))
         var left = try await export.messages()
         XCTAssertTrue(left.isEmpty)
         try await export.add(message(1, "a"))
+        var has = await export.hasMessages()
+        XCTAssertTrue(has)
         try await export.delete()
+        let late = try await export.add(message(1, "a"))
+        XCTAssertEqual(late, .noExport)
+        has = await export.hasMessages()
+        XCTAssertFalse(has)
         left = try await export.messages()
         XCTAssertTrue(left.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
@@ -175,6 +220,7 @@ final class ChatExportTests: XCTestCase {
 
     func testCutOffLineDoesNotSwallowTheNext() async throws {
         let export = ChatExport(directory: directory)
+        try await export.start(wanted: ["alp"], from: Date(timeIntervalSince1970: 0), to: Date(timeIntervalSince1970: 1000))
         try await export.add(message(1, "a"))
         let log = directory.appendingPathComponent("messages.jsonl")
         let handle = try FileHandle(forWritingTo: log)

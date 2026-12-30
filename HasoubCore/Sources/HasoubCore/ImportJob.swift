@@ -34,9 +34,11 @@ public struct ImportJob: Codable, Equatable, Sendable {
     static let shortestWindow: TimeInterval = 2
     /// Runs that may start on one page without finishing it before the export pauses.
     static let maxAttempts = 4
+    /// A run seen working this recently is still going, so another one must not take its page.
+    static let quietTime: TimeInterval = 300
 
     public enum Phase: String, Codable, Sendable { case waiting, asked, reading, split }
-    public enum Next: Equatable, Sendable { case nothing, page, done }
+    public enum Next: Equatable, Sendable { case nothing, page, done, failed }
 
     public private(set) var wanted: [String]
     public private(set) var start: Date
@@ -54,6 +56,10 @@ public struct ImportJob: Codable, Equatable, Sendable {
     /// Windows that could not be made short enough: they may hold more than the limit.
     public private(set) var overfull = 0
     private var pageCount = 0
+    private var page = 0
+    private var pageSaved = 0
+    private var pageUnreadable = 0
+    private var lastActivity: Date?
 
     public init(wanted: [String], start: Date, end: Date) {
         self.wanted = wanted
@@ -71,29 +77,42 @@ public struct ImportJob: Codable, Equatable, Sendable {
         return all <= 0 ? 1 : min(1, max(0, from.timeIntervalSince(start) / all))
     }
 
-    /// A run begins: the date to search after. Idle: a date in the future, so nothing is found.
-    public mutating func beginPage(now: Date) -> Date {
-        guard running else { return now.addingTimeInterval(86_400) }
+    /// A run begins and gets its page number, 0 when there is nothing to do. Only the run holding the
+    /// current number can choose positions or finish, so a late run never moves another run's page.
+    public mutating func beginPage(now: Date) -> Int {
+        guard running else { return 0 }
+        if phase == .asked || phase == .reading, let lastActivity,
+           abs(now.timeIntervalSince(lastActivity)) < Self.quietTime { return 0 }
         attempts += 1
         if attempts > Self.maxAttempts {
             running = false
             stuck = true
-            return now.addingTimeInterval(86_400)
+            return 0
         }
         // The last run on this page did not finish: try a smaller one.
         if attempts > 1 { window = max(Self.shortestWindow, window / 2) }
         phase = .asked
-        return from.addingTimeInterval(-1)
+        page += 1
+        pageSaved = 0
+        pageUnreadable = 0
+        lastActivity = now
+        return page
     }
 
-    /// The date to search before. One second of overlap on both sides; doubles are dropped later.
+    /// The date to search after. Idle: a date in the future, so nothing is found.
+    /// One second of overlap on both sides; doubles are dropped later.
+    public func pageStart(now: Date) -> Date {
+        running ? from.addingTimeInterval(-1) : now.addingTimeInterval(86_400)
+    }
+
     public func pageEnd(now: Date) -> Date {
         running ? to.addingTimeInterval(1) : now.addingTimeInterval(86_400 + 1)
     }
 
     /// How many messages were found: the positions to open, none when the window must be split.
-    public mutating func positions(count: Int) -> [Int] {
-        guard running, phase == .asked, count >= 0 else { return [] }
+    public mutating func positions(page number: Int, count: Int, now: Date) -> [Int] {
+        guard running, number == page, phase == .asked, count >= 0 else { return [] }
+        lastActivity = now
         let length = to.timeIntervalSince(from)
         if count >= Self.pageLimit {
             if length > Self.shortestWindow {
@@ -108,9 +127,15 @@ public struct ImportJob: Codable, Equatable, Sendable {
         return count == 0 ? [] : Array(1...count)
     }
 
-    /// The run ended. Only a page that was read moves the export forward.
-    public mutating func finishPage() -> Next {
-        guard running else { return .nothing }
+    /// A message of the page arrived.
+    mutating func note(readable: Bool, now: Date) {
+        lastActivity = now
+        if readable { pageSaved += 1 } else { pageUnreadable += 1 }
+    }
+
+    /// The run ended. Only the page it read moves the export forward.
+    public mutating func finishPage(_ number: Int) -> Next {
+        guard running, number == page else { return .nothing }
         switch phase {
         case .waiting, .asked:
             return .nothing
@@ -119,6 +144,12 @@ public struct ImportJob: Codable, Equatable, Sendable {
             phase = .waiting
             return .page
         case .reading:
+            if pageUnreadable > 0 && pageSaved == 0 {
+                // Wrong wiring would otherwise run through the whole history and save nothing.
+                running = false
+                phase = .waiting
+                return .failed
+            }
             from = to
             pages += 1
             lookedAt += pageCount
