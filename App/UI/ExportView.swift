@@ -21,8 +21,10 @@ struct ExportView: View {
     @State private var file: URL?
     @State private var problem: String?
     @State private var working = false
-    /// The check screen has looked for an export that starting would replace.
-    @State private var checked = false
+    /// What the check screen found that starting would delete; nil while it looks.
+    @State private var replacing: Replacing?
+    @State private var confirmReplace = false
+    @State private var scanning = false
     @State private var confirmStop = false
     @State private var confirmDelete = false
 
@@ -37,10 +39,11 @@ struct ExportView: View {
     }
 
     var body: some View {
-        Group {
+        // One container that stays while the steps change, so the screen lock has one owner.
+        ZStack {
             switch step {
             case .loading: ProgressView()
-            case .chats: ChatPickerView(chosen: chosenBinding, next: { step = .dates })
+            case .chats: ChatPickerView(chosen: chosenBinding, isScanning: $scanning, next: { step = .dates })
             case .dates: datesStep
             case .check: checkStep
             case .progress: progressStep
@@ -48,7 +51,7 @@ struct ExportView: View {
             }
         }
         .navigationTitle(title)
-        .keepsScreenOn(step == .progress && running)
+        .keepsScreenOn((step == .progress && running) || (step == .chats && scanning))
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             waitingSince = Date()
@@ -97,7 +100,9 @@ struct ExportView: View {
     }
 
     private var checkStep: some View {
-        let replaces = (summary?.count ?? 0) > 0
+        var replaces = false
+        if case .export = replacing { replaces = true }
+        if replacing == .unreadable { replaces = true }
         return List {
             problemSection
             Section {
@@ -109,20 +114,28 @@ struct ExportView: View {
             } footer: {
                 Text("Keep hasoub open and the phone unlocked and charging.")
             }
-            if replaces, let summary {
+            if case .export(let url, let old) = replacing {
                 Section("Already on this iPhone") {
-                    Text("This replaces the export on this iPhone: \(summary.count) messages, \(day(summary.first)) to \(day(summary.last)).")
-                    if let file { ShareLink("Save it first", item: file) }
+                    Text("This replaces the export on this iPhone: \(old.count) messages, \(day(old.first)) to \(day(old.last)).")
+                    ShareLink("Save it first", item: url)
+                }
+            }
+            if replacing == .unreadable {
+                Section("Already on this iPhone") {
+                    Text("There is an export here that hasoub cannot read, so it cannot be counted or saved. Starting deletes it.")
+                        .foregroundStyle(.red)
                 }
             }
         }
-        .stepBar(replaces ? "Replace and start" : "Start export", disabled: !checked || working || chosen.isEmpty,
-                 back: { step = .dates }) { start() }
-        .task {
-            await reload()
-            checked = true
+        .stepBar(replaces ? "Replace and start" : "Start export", disabled: replacing == nil || working || chosen.isEmpty,
+                 back: { step = .dates }) {
+            if replacing == .unreadable { confirmReplace = true } else { start() }
         }
-        .onDisappear { checked = false }
+        .task { replacing = await ChatExport.shared.replacing() }
+        .onDisappear { replacing = nil }
+        .confirmationDialog("Delete the export that cannot be read and start a new one?", isPresented: $confirmReplace, titleVisibility: .visible) {
+            Button("Delete and start", role: .destructive) { start() }
+        }
     }
 
     private var progressStep: some View {
@@ -330,7 +343,7 @@ struct ExportView: View {
             case .finished: next = step == .loading || step == .progress ? .finished : step
             case .setup: next = step == .loading || step == .progress || step == .finished ? .chats : step
             }
-            if next == .finished || next == .check {
+            if next == .finished {
                 let built = try await ChatExport.shared.buildFile()
                 file = built.url
                 summary = built.summary

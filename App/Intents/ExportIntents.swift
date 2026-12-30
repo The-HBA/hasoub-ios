@@ -118,16 +118,19 @@ struct BeginImportPageIntent: AppIntent {
     func perform() async throws -> some IntentResult & ReturnsValue<Int> {
         let now = Date(), locked = await ExportLock.isLocked()
         let begun = try await ExportIntentError.wrap {
-            try await ChatExport.shared.withJob { job -> (page: Int, running: Bool, stopped: Bool) in
+            try await ChatExport.shared.withJob { job -> (page: Int, running: Bool, stopped: Bool, wait: TimeInterval) in
                 let before = job.running
                 let page = job.beginPage(now: now, locked: locked)
-                return (page, job.running, before && !job.running)
+                return (page, job.running, before && !job.running, job.waitBeforeNext(now: now))
             }
         }
         if await ExportLock.retryLater() { return .result(value: 0) }
         await PageSignal.clear()
         // If this run breaks, start the page again in ten minutes.
-        if begun?.running == true { try? await PageSignal.send(after: 600) }
+        // Refused because the second read of the last dates came too early: ask again when it may run.
+        if let begun, begun.running {
+            try? await PageSignal.send(after: begun.page == 0 && begun.wait > 1 ? begun.wait : 600)
+        }
         if begun?.stopped == true { try? await PageSignal.tell("The export stopped. Open hasoub.") }
         return .result(value: begun?.page ?? 0)
     }
@@ -251,7 +254,8 @@ struct FinishImportPageIntent: AppIntent {
         switch next {
         case .page?:
             await PageSignal.clear()
-            try await PageSignal.send()
+            let job = try? await ChatExport.shared.state().job
+            try await PageSignal.send(after: job?.waitBeforeNext(now: Date()) ?? 1)
         case .done?:
             await PageSignal.clear()
             try? await PageSignal.tell("The export is ready.")

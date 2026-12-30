@@ -11,13 +11,15 @@ final class ImportJobTests: XCTestCase {
     private func play(_ dates: [Date], _ job: inout ImportJob, maxRuns: Int = 5_000) -> (Set<Date>, runs: Int) {
         var opened = Set<Date>(), runs = 0
         let all = dates.sorted()
+        var now = job.end
         while runs < maxRuns {
             runs += 1
-            let n = job.beginPage(now: job.end)
-            let a = job.pageStart(now: job.end), b = job.pageEnd(now: job.end)
+            now += 30
+            let n = job.beginPage(now: now)
+            let a = job.pageStart(now: now), b = job.pageEnd(now: now)
             let page = Array(all.filter { $0 > a && $0 < b }.prefix(ImportJob.pageLimit))
-            for p in job.positions(page: n, count: page.count, names: page.map { _ in "a" }, now: job.end) { opened.insert(page[p - 1]) }
-            if job.finishPage(n) != .page { break }
+            for p in job.positions(page: n, count: page.count, names: page.map { _ in "a" }, now: now) { opened.insert(page[p - 1]) }
+            if job.finishPage(n, now: now) != .page { break }
         }
         return (opened, runs)
     }
@@ -34,7 +36,8 @@ final class ImportJobTests: XCTestCase {
         XCTAssertEqual(job.overfull, 0)
         XCTAssertEqual(job.percent, 100)
         print("7 years, \(dates.count) messages: \(runs) runs")
-        XCTAssertLessThan(runs, 420)
+        XCTAssertLessThan(runs, 400)
+        XCTAssertLessThanOrEqual(runs, 232)      // main needs 211
     }
 
     func testEmptyHistoryIsQuick() {

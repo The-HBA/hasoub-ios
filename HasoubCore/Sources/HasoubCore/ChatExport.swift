@@ -30,6 +30,14 @@ public struct ExportSummary: Equatable, Sendable {
     public var last: Date?
 }
 
+/// What starting a new export would delete.
+public enum Replacing: Equatable, Sendable {
+    case nothing
+    case export(URL, ExportSummary)
+    /// Something is stored but cannot be read, so it cannot be counted or saved first.
+    case unreadable
+}
+
 public enum AddOutcome: Equatable, Sendable {
     case added
     case otherChat
@@ -137,6 +145,12 @@ public actor ChatExport {
     /// Also true for an export of an older version of the app, whose state cannot be read.
     public func hasMessages() -> Bool {
         FileManager.default.fileExists(atPath: log.path)
+    }
+
+    public func replacing() -> Replacing {
+        guard hasMessages() else { return .nothing }
+        guard let built = try? buildFile(), built.summary.count > 0 else { return .unreadable }
+        return .export(built.url, built.summary)
     }
 
     public func state() throws -> ExportState { try load() }

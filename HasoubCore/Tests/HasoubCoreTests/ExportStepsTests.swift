@@ -129,14 +129,16 @@ final class LimitGuardTests: XCTestCase {
     /// The Shortcut's Find Message stops at a lower limit than the app asked for.
     private func play(limit: Int, dates: [Date], _ j: inout ImportJob) -> Set<Date> {
         var got = Set<Date>()
+        var now = j.end
         for _ in 0..<5_000 {
-            let n = j.beginPage(now: j.end)
-            let a = j.pageStart(now: j.end), b = j.pageEnd(now: j.end)
+            now += 30
+            let n = j.beginPage(now: now)
+            let a = j.pageStart(now: now), b = j.pageEnd(now: now)
             let found = Array(dates.filter { $0 > a && $0 < b }.prefix(limit))
-            for p in j.positions(page: n, count: found.count, names: found.map { _ in "a" }, now: j.end) {
+            for p in j.positions(page: n, count: found.count, names: found.map { _ in "a" }, now: now) {
                 got.insert(found[p - 1])
             }
-            if j.finishPage(n, now: j.end) != .page { break }
+            if j.finishPage(n, now: now) != .page { break }
         }
         return got
     }
@@ -180,8 +182,10 @@ final class StepsTests: XCTestCase {
     func testPercentReaches100OnlyWhenFinished() {
         var j = job(days: 1_000)
         var last = 0
+        var now = j.end
         while !j.finished {
-            oneRun(&j, 0, now: j.end)
+            now += 30
+            oneRun(&j, 0, now: now)
             XCTAssertGreaterThanOrEqual(j.percent, last)
             XCTAssertEqual(j.percent == 100, j.finished)
             last = j.percent
@@ -216,6 +220,7 @@ final class StepsTests: XCTestCase {
         XCTAssertEqual(ExportScreen.of(job: j, hasMessages: true), .finished)
         var done = job(days: 1)
         oneRun(&done, 0, now: done.end)
+        oneRun(&done, 0, now: done.end + 30)
         XCTAssertEqual(ExportScreen.of(job: done, hasMessages: false), .finished)
     }
 

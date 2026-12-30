@@ -4,6 +4,8 @@ import HasoubCore
 /// Step 1: the phone's chats, read once by the Shortcut, to tick the ones to export.
 struct ChatPickerView: View {
     @Binding var chosen: [String]
+    /// Told to the flow, which keeps the screen on.
+    @Binding var isScanning: Bool
     let next: () -> Void
 
     /// Set once the Shortcut has answered: its setup then moves out of the way.
@@ -108,7 +110,8 @@ struct ChatPickerView: View {
                     .opacity(chosen.isEmpty ? 0.4 : 1)
             }
         }
-        .keepsScreenOn(scanning)
+        .onChange(of: scanning) { _, on in isScanning = on }
+        .onDisappear { isScanning = false }
         .task {
             await load()
             while !Task.isCancelled {

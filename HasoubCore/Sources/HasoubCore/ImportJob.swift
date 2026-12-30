@@ -24,6 +24,9 @@ public struct ImportJob: Codable, Equatable, Sendable {
     static let lockRetries: [TimeInterval] = [60, 300, 900, 1_800, 3_600, 7_200, 14_400, 28_800]
     /// Limits this round and this high are the ones typed into Find Message by mistake.
     static let smallestSuspect = 10
+    /// This many stretches that stopped at one count, and held no more in halves, clear that count.
+    /// One is not enough: a stretch may hold exactly as many as a real limit.
+    static let witnessesNeeded = 3
 
     public enum Phase: String, Codable, Sendable { case waiting, asked, reading, split }
     public enum Next: Equatable, Sendable { case nothing, page, done, failed, held }
@@ -43,12 +46,18 @@ public struct ImportJob: Codable, Equatable, Sendable {
     /// The latest date ever reached; `from` may go back to read something again.
     public private(set) var reached: Date
     private var holds = 0
-    private var lastDone: Done?
+    /// The runs that found nothing in the last minute, with what was counted before each.
+    private var recentEmpty: [Done] = []
+    /// When the last dates were first read as empty; they are read once more before finishing.
+    private var tailEmptyAt: Date?
     /// When the app last heard the phone lock, until it hears the unlock.
     private var lockedAt: Date?
-    /// The highest count one run returned, and how often a round one came back as the highest.
+    /// The highest count one run returned, and how often halves proved that it was no limit.
     private var highest = 0
-    private var limitHits = 0
+    private var witnesses = 0
+    /// The limit Find Message was shown to have: halves held more than the whole stretch returned.
+    private var confirmed: Int?
+    private var probe: Probe?
     public private(set) var running = true
     public private(set) var finished = false
     /// Stopped by itself because one page failed again and again.
@@ -75,6 +84,17 @@ public struct ImportJob: Codable, Equatable, Sendable {
     private struct Done: Codable, Equatable, Sendable {
         var from: Date
         var at: Date
+        var pages: Int
+        var lookedAt: Int
+    }
+
+    /// A stretch that returned a suspicious count, being read again in parts.
+    private struct Probe: Codable, Equatable, Sendable {
+        var from: Date
+        var to: Date
+        var count: Int
+        var found = 0
+        var runs = 0
     }
 
     /// `lastPage` is random, so a run left over from an earlier export never holds a valid number.
@@ -89,7 +109,7 @@ public struct ImportJob: Codable, Equatable, Sendable {
         if start >= end { running = false; finished = true }
     }
 
-    var to: Date { min(from.addingTimeInterval(window), end) }
+    var to: Date { min(from.addingTimeInterval(window), end, probe?.to ?? end) }
 
     /// 0 to 100. It never goes back, and says 100 only when everything was read.
     public var percent: Int {
@@ -99,7 +119,13 @@ public struct ImportJob: Codable, Equatable, Sendable {
     }
 
     /// The limit Find Message seems to have instead of the one asked for.
-    public var cutOffAt: Int? { limitHits >= 2 ? highest : nil }
+    public var cutOffAt: Int? { confirmed }
+
+    /// How long to wait before the next run: the second read of the last dates must come late enough
+    /// for news of a lock to have arrived.
+    public func waitBeforeNext(now: Date) -> TimeInterval {
+        tailEmptyAt.map { max(1, Self.lockGrace + 1 - now.timeIntervalSince($0)) } ?? 1
+    }
 
     public var retryDelays: [TimeInterval] {
         Array(Self.lockRetries.dropFirst(min(max(holds - 1, 0), Self.lockRetries.count - 1)))
@@ -120,16 +146,22 @@ public struct ImportJob: Codable, Equatable, Sendable {
 
     /// The phone is locked or was just now. The current run is void; what it saved is kept.
     private mutating func hold(now: Date) {
-        guard running else { return }
-        held = true
-        phase = .waiting
-        attempts = 0
-        // An empty result just before may already have been the lock's doing.
-        if let lastDone, abs(now.timeIntervalSince(lastDone.at)) < Self.lockDoubt {
-            from = lastDone.from
-            pages -= 1
+        guard !finished else { return }
+        if running {
+            held = true
+            phase = .waiting
+            attempts = 0
         }
-        lastDone = nil
+        tailEmptyAt = nil
+        // Empty results just before may already have been the lock's doing: go back to the earliest.
+        if let first = recentEmpty.first(where: { abs(now.timeIntervalSince($0.at)) < Self.lockDoubt }) {
+            from = first.from
+            pages = first.pages
+            lookedAt = first.lookedAt
+            witnesses = 0
+            if let probe, from < probe.from { self.probe = nil }
+        }
+        recentEmpty = []
     }
 
     /// A run begins and gets its page number, 0 when there is nothing to do. Only the run holding the
@@ -144,6 +176,7 @@ public struct ImportJob: Codable, Equatable, Sendable {
         }
         held = false
         holds = 0
+        if let tailEmptyAt, abs(now.timeIntervalSince(tailEmptyAt)) < Self.lockGrace { return 0 }
         if phase == .asked || phase == .reading, let lastActivity,
            abs(now.timeIntervalSince(lastActivity)) < Self.quietTime { return 0 }
         attempts += 1
@@ -191,6 +224,10 @@ public struct ImportJob: Codable, Equatable, Sendable {
         if isCutOff(count) {
             let length = to.timeIntervalSince(from)
             if length > Self.shortestWindow {
+                tailEmptyAt = nil
+                if probe == nil && confirmed == nil && count < Self.pageLimit {
+                    probe = Probe(from: from, to: to, count: count)
+                }
                 window = max(Self.shortestWindow, length / 2)
                 phase = .split
                 return []
@@ -208,15 +245,18 @@ public struct ImportJob: Codable, Equatable, Sendable {
     }
 
     /// Whether a run with this many messages may have left some out. A round count that no run has
-    /// passed yet could be a lower limit in the Shortcut, so those dates are read again in two halves.
+    /// passed yet could be a lower limit in the Shortcut, so those dates are read again in parts.
+    /// If the parts hold no more, it was none; `finishPage` adds them up.
     private mutating func isCutOff(_ count: Int) -> Bool {
-        if count >= Self.pageLimit { return true }
-        let before = highest
-        highest = max(highest, count)
-        let suspect = count >= Self.smallestSuspect && count % 5 == 0 && count >= before
-        if count > before { limitHits = 0 }
-        if suspect { limitHits += 1 }
-        return suspect
+        if count > highest {
+            highest = count
+            witnesses = 0
+            confirmed = nil
+            probe = nil
+        }
+        if count >= Self.pageLimit || count == confirmed { return true }
+        return count == highest && count >= Self.smallestSuspect && count % 5 == 0
+            && witnesses < Self.witnessesNeeded
     }
 
     /// The run is still working, even if the message was not wanted.
@@ -248,15 +288,44 @@ public struct ImportJob: Codable, Equatable, Sendable {
                 phase = .waiting
                 return .failed
             }
-            lastDone = pageCount == 0 ? Done(from: from, at: now) : nil
+            if to >= end && pageCount == 0 && tailEmptyAt == nil {
+                // A lock may not have been heard of yet: read the newest dates once more.
+                tailEmptyAt = now
+                recentEmpty.append(Done(from: from, at: now, pages: pages, lookedAt: lookedAt))
+                attempts = 0
+                phase = .waiting
+                return .page
+            }
+            tailEmptyAt = nil
+            recentEmpty.removeAll { abs(now.timeIntervalSince($0.at)) >= Self.lockDoubt }
+            if pageCount == 0 {
+                recentEmpty.append(Done(from: from, at: now, pages: pages, lookedAt: lookedAt))
+            }
+            probe?.found += pageCount
+            if pageCount > 0 { probe?.runs += 1 }
             from = to
             reached = max(reached, from)
             pages += 1
             lookedAt += pageCount
             attempts = 0
             phase = .waiting
-            let limit = limitHits >= 2 ? highest : Self.pageLimit
-            if pageCount < limit / 3 { window = min(Self.longestWindow, window * 2) }
+            var held = pageCount
+            if let done = probe, from >= done.to {
+                probe = nil
+                // The parts overlap by two seconds, which may count a message twice at each joint.
+                if done.found > done.count + done.runs - 1 {
+                    confirmed = done.count
+                } else {
+                    // No limit: go on as if the whole stretch had been taken the first time.
+                    witnesses += 1
+                    window = done.to.timeIntervalSince(done.from)
+                    held = done.found
+                }
+            }
+            // Inside a stretch being read again, its own count is the most a run is trusted with.
+            if held < (confirmed ?? probe?.count ?? Self.pageLimit) / 3 {
+                window = min(Self.longestWindow, window * 2)
+            }
             if from >= end {
                 running = false
                 finished = true
@@ -331,10 +400,13 @@ extension ImportJob {
         stopped = try c.decodeIfPresent(Bool.self, forKey: .stopped) ?? false
         reached = try c.decodeIfPresent(Date.self, forKey: .reached) ?? from
         holds = try c.decodeIfPresent(Int.self, forKey: .holds) ?? 0
-        lastDone = try c.decodeIfPresent(Done.self, forKey: .lastDone)
+        recentEmpty = try c.decodeIfPresent([Done].self, forKey: .recentEmpty) ?? []
+        tailEmptyAt = try c.decodeIfPresent(Date.self, forKey: .tailEmptyAt)
         lockedAt = try c.decodeIfPresent(Date.self, forKey: .lockedAt)
         highest = try c.decodeIfPresent(Int.self, forKey: .highest) ?? 0
-        limitHits = try c.decodeIfPresent(Int.self, forKey: .limitHits) ?? 0
+        witnesses = try c.decodeIfPresent(Int.self, forKey: .witnesses) ?? 0
+        confirmed = try c.decodeIfPresent(Int.self, forKey: .confirmed)
+        probe = try c.decodeIfPresent(Probe.self, forKey: .probe)
     }
 }
 
