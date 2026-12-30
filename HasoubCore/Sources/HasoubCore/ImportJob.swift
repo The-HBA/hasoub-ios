@@ -56,12 +56,14 @@ public struct ImportJob: Codable, Equatable, Sendable {
     /// Windows that could not be made short enough: they may hold more than the limit.
     public private(set) var overfull = 0
     private var pageCount = 0
-    private var page = 0
-    private var pageSaved = 0
+    private var page: Int
+    private var savedAny = false
     private var pageUnreadable = 0
     private var lastActivity: Date?
 
-    public init(wanted: [String], start: Date, end: Date) {
+    /// `lastPage` is random, so a run left over from an earlier export never holds a valid number.
+    public init(wanted: [String], start: Date, end: Date, lastPage: Int = .random(in: 1...900_000) * 1_000) {
+        page = lastPage
         self.wanted = wanted
         self.start = start
         self.end = end
@@ -93,7 +95,6 @@ public struct ImportJob: Codable, Equatable, Sendable {
         if attempts > 1 { window = max(Self.shortestWindow, window / 2) }
         phase = .asked
         page += 1
-        pageSaved = 0
         pageUnreadable = 0
         lastActivity = now
         return page
@@ -130,7 +131,7 @@ public struct ImportJob: Codable, Equatable, Sendable {
     /// A message of the page arrived.
     mutating func note(readable: Bool, now: Date) {
         lastActivity = now
-        if readable { pageSaved += 1 } else { pageUnreadable += 1 }
+        if readable { savedAny = true } else { pageUnreadable += 1 }
     }
 
     /// The run ended. Only the page it read moves the export forward.
@@ -144,8 +145,8 @@ public struct ImportJob: Codable, Equatable, Sendable {
             phase = .waiting
             return .page
         case .reading:
-            if pageUnreadable > 0 && pageSaved == 0 {
-                // Wrong wiring would otherwise run through the whole history and save nothing.
+            if pageUnreadable > 0 && !savedAny {
+                // Nothing was ever readable: wrong wiring would otherwise run through the whole history and save nothing.
                 running = false
                 phase = .waiting
                 return .failed

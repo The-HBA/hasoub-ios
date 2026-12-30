@@ -50,7 +50,7 @@ final class ImportJobTests: XCTestCase {
     }
 
     func testBrokenRunIsRepeatedThenStops() {
-        var job = ImportJob(wanted: ["a"], start: start, end: start.addingTimeInterval(day))
+        var job = ImportJob(wanted: ["a"], start: start, end: start.addingTimeInterval(day), lastPage: 0)
         var now = job.end
         XCTAssertEqual(job.beginPage(now: now), 1)
         _ = job.positions(page: 1, count: 10, now: now)
@@ -108,6 +108,25 @@ final class ImportJobTests: XCTestCase {
         XCTAssertEqual(job.finishPage(n), .failed)
         XCTAssertFalse(job.running)
         XCTAssertEqual(job.from, start)
+    }
+
+    func testOneBadMessageLaterDoesNotBlock() {
+        var job = ImportJob(wanted: ["a"], start: start, end: start.addingTimeInterval(100 * day))
+        for readable in [true, false] {
+            let n = job.beginPage(now: job.end)
+            _ = job.positions(page: n, count: 1, now: job.end)
+            job.note(readable: readable, now: job.end)
+            XCTAssertEqual(job.finishPage(n), .page)
+        }
+    }
+
+    func testRunOfAnEarlierExportIsRefused() {
+        var old = ImportJob(wanted: ["a"], start: start, end: start.addingTimeInterval(day), lastPage: 1_000)
+        var new = ImportJob(wanted: ["a"], start: start, end: start.addingTimeInterval(day), lastPage: 2_000)
+        let a = old.beginPage(now: old.end), b = new.beginPage(now: new.end)
+        _ = new.positions(page: b, count: 1, now: new.end)
+        XCTAssertEqual(new.finishPage(a), .nothing)
+        XCTAssertEqual(new.finishPage(b), .done)
     }
 
     func testSenders() throws {
