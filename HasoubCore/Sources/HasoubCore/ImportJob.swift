@@ -41,6 +41,9 @@ public struct ImportJob: Codable, Equatable, Sendable {
     public private(set) var openedInFull = 0
     /// Why the export stopped by itself, when the Shortcut's wiring is the likely cause.
     public private(set) var problem: Problem?
+    /// Chat names met on the pages, to find the right one when nothing matched.
+    public private(set) var seen: [String] = []
+    static let maxSeen = 300
     /// The Shortcut has run at least once for this export.
     public private(set) var begun = false
     private var pageCount = 0
@@ -116,6 +119,10 @@ public struct ImportJob: Codable, Equatable, Sendable {
         phase = .reading
         if count == 0 { return [] }
         let names = names.count == count ? names : ChatNames.lines(names)
+        for name in names where seen.count < Self.maxSeen {
+            let name = ChatNames.clean(name)
+            if !name.isEmpty && !seen.contains(name) { seen.append(name) }
+        }
         if names.count == count {
             return names.enumerated().compactMap { ChatNames.matches($1, wanted) ? $0 + 1 : nil }
         }
@@ -179,6 +186,35 @@ public struct ImportJob: Codable, Equatable, Sendable {
         problem = nil
         attempts = 0
         phase = .waiting
+    }
+}
+
+extension ImportJob {
+    /// Fields added after 0.3.0 may be missing, so that an update keeps a paused export.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(wanted: try c.decode([String].self, forKey: .wanted),
+                  start: try c.decode(Date.self, forKey: .start),
+                  end: try c.decode(Date.self, forKey: .end),
+                  lastPage: try c.decode(Int.self, forKey: .page))
+        from = try c.decode(Date.self, forKey: .from)
+        window = try c.decode(TimeInterval.self, forKey: .window)
+        phase = try c.decode(Phase.self, forKey: .phase)
+        attempts = try c.decode(Int.self, forKey: .attempts)
+        running = try c.decode(Bool.self, forKey: .running)
+        finished = try c.decode(Bool.self, forKey: .finished)
+        stuck = try c.decode(Bool.self, forKey: .stuck)
+        pages = try c.decode(Int.self, forKey: .pages)
+        lookedAt = try c.decode(Int.self, forKey: .lookedAt)
+        overfull = try c.decode(Int.self, forKey: .overfull)
+        pageCount = try c.decode(Int.self, forKey: .pageCount)
+        savedAny = try c.decode(Bool.self, forKey: .savedAny)
+        pageUnreadable = try c.decode(Int.self, forKey: .pageUnreadable)
+        lastActivity = try c.decodeIfPresent(Date.self, forKey: .lastActivity)
+        openedInFull = try c.decodeIfPresent(Int.self, forKey: .openedInFull) ?? 0
+        problem = try c.decodeIfPresent(Problem.self, forKey: .problem)
+        seen = try c.decodeIfPresent([String].self, forKey: .seen) ?? []
+        begun = try c.decodeIfPresent(Bool.self, forKey: .begun) ?? (pages > 0)
     }
 }
 

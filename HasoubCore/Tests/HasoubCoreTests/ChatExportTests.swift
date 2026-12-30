@@ -144,6 +144,27 @@ final class ImportJobTests: XCTestCase {
         let (dropped, all) = open(["Alpha", "x"], 3)            // one empty name was dropped
         XCTAssertEqual(all, [1, 2, 3])
         XCTAssertEqual(dropped.openedInFull, 1)
+        XCTAssertEqual(open(["B", "b\u{200F}", "B", ""], 4).0.seen, ["B", "b"])
+    }
+
+    func testStateOfVersion030IsKept() throws {
+        var job = ImportJob(wanted: ["a"], start: start, end: start.addingTimeInterval(100 * day))
+        for _ in 0..<2 {
+            let n = job.beginPage(now: job.end)
+            _ = job.positions(page: n, count: 3, names: names(3), now: job.end)
+            job.note(readable: true, now: job.end)
+            _ = job.finishPage(n)
+        }
+        job.pause()
+        let data = try JSONEncoder().encode(job)
+        XCTAssertEqual(try JSONDecoder().decode(ImportJob.self, from: data), job)
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        for key in ["openedInFull", "problem", "seen", "begun"] { old[key] = nil }
+        let kept = try JSONDecoder().decode(ImportJob.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertEqual(kept.from, job.from)
+        XCTAssertEqual(kept.pages, 2)
+        XCTAssertTrue(kept.begun)
+        XCTAssertFalse(kept.running)
     }
 
     func testNoNamesAtAllStops() {
@@ -170,7 +191,7 @@ final class ImportJobTests: XCTestCase {
         XCTAssertEqual(r(.month), [d("2026-11-30T00:00:00Z"), now])
         XCTAssertEqual(r(.threeMonths), [d("2026-09-30T00:00:00Z"), now])
         XCTAssertEqual(r(.year), [d("2025-12-30T00:00:00Z"), now])
-        XCTAssertEqual(r(.custom, "2020-01-05T10:00:00Z", "2020-02-01T09:00:00Z"), [d("2020-01-05T00:00:00Z"), d("2020-02-02T00:00:00Z")])
+        XCTAssertEqual(r(.custom, "2020-01-05T10:00:00Z", "2020-02-01T09:00:00Z"), [d("2020-01-05T00:00:00Z"), d("2020-02-01T23:59:59Z")])
         XCTAssertEqual(r(.custom, "2026-12-30T10:00:00Z", "2026-12-01T09:00:00Z"), [d("2026-12-01T00:00:00Z"), now])
     }
 
@@ -311,6 +332,9 @@ final class ChatListTests: XCTestCase {
         XCTAssertEqual(task, "chats")
         task = try await list.task(now: now + 700)
         XCTAssertEqual(task, "messages")
+        let asked = try await list.content()
+        XCTAssertTrue(asked.waiting(now: now + 5))
+        XCTAssertFalse(asked.waiting(now: now + 700))
         try await list.receive(["Alpha\nBeta\n\nalpha"], now: now + 9)
         task = try await list.task(now: now + 10)
         XCTAssertEqual(task, "messages")

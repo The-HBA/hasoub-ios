@@ -10,6 +10,7 @@ struct ExportView: View {
     @State private var from = Calendar.current.date(byAdding: .year, value: -1, to: Date()) ?? Date()
     @State private var to = Date()
     @State private var startedAt: Date?
+    @State private var notStarted = false
     @State private var state = ExportState()
     @State private var summary: ExportSummary?
     @State private var file: URL?
@@ -80,9 +81,17 @@ struct ExportView: View {
                         Text("No chat names arrived. In \"Messages to read\" set Chat names to Message > Conversation.")
                             .font(.callout).foregroundStyle(.red)
                     }
-                    if running, !job.begun, let startedAt, Date().timeIntervalSince(startedAt) > 45 {
+                    if notStarted {
                         Text("The Shortcut has not started. Is its automation on? You can also run the Shortcut once by hand now.")
                             .font(.callout).foregroundStyle(.red)
+                    }
+                    if job.finished && job.lookedAt > 0 && state.saved == 0 {
+                        Text("No message of the chosen chats was found in these dates. If you expected some, compare the names:")
+                            .font(.callout).foregroundStyle(.red)
+                        NavigationLink("Names met in these dates (\(job.seen.count))") {
+                            List(job.seen, id: \.self) { Text($0).textSelection(.enabled) }
+                                .navigationTitle("Names met")
+                        }
                     }
                     if job.finished && job.lookedAt == 0 {
                         Text("No message was found at all. Check the two dates in Find Message.")
@@ -120,6 +129,7 @@ struct ExportView: View {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
                 if running { await reload() }
+                notStarted = running && job?.begun == false && startedAt.map { Date().timeIntervalSince($0) > 45 } ?? false
             }
         }
         .refreshable { await reload() }

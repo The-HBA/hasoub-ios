@@ -41,6 +41,12 @@ public actor ChatList {
         public var scannedAt: Date?
         public var requestedAt: Date?
         public init() {}
+
+        /// Asked for and still able to be answered.
+        public func waiting(now: Date) -> Bool {
+            guard let requestedAt else { return false }
+            return abs(now.timeIntervalSince(requestedAt)) < ChatList.requestLasts
+        }
     }
 
     /// A request nobody answered must not turn a later export run into a scan.
@@ -70,8 +76,7 @@ public actor ChatList {
 
     /// What the Shortcut has to do in this run: "chats" or "messages".
     public func task(now: Date) throws -> String {
-        guard let at = try content().requestedAt, abs(now.timeIntervalSince(at)) < Self.requestLasts else { return "messages" }
-        return "chats"
+        try content().waiting(now: now) ? "chats" : "messages"
     }
 
     public func receive(_ names: [String], now: Date) throws {
@@ -130,7 +135,8 @@ public enum ExportRange: String, CaseIterable, Sendable {
         case .custom:
             let first = min(from, to), last = max(from, to)
             let next = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: last)) ?? last
-            return (calendar.startOfDay(for: first), min(next, now))
+            // One second before midnight: the page search reaches one second further.
+            return (calendar.startOfDay(for: first), min(next.addingTimeInterval(-1), now))
         }
     }
 }

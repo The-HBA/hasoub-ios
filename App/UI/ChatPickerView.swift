@@ -12,7 +12,7 @@ struct ChatPickerView: View {
     @State private var scanStarted: Date?
     @State private var problem: String?
 
-    private var scanning: Bool { list.requestedAt != nil }
+    private var scanning: Bool { list.waiting(now: Date()) }
 
     /// Chosen names stay visible even when they are not in the scanned list.
     private var names: [String] {
@@ -86,8 +86,14 @@ struct ChatPickerView: View {
             await load()
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
-                guard scanning else { continue }
+                guard list.requestedAt != nil else { continue }
                 await load()
+                if list.requestedAt != nil && !scanning {
+                    try? await ChatList.shared.cancelRequest()
+                    await load()
+                    problem = "The Shortcut did not answer. Turn on its automation, then scan again."
+                    continue
+                }
                 if scanning, let scanStarted, Date().timeIntervalSince(scanStarted) > 45 {
                     problem = "No answer from the Shortcut yet. Is its automation on? You can also run the Shortcut once by hand now."
                 } else if !scanning {
