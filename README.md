@@ -20,9 +20,13 @@ the app is sideloaded with SideStore and a free Apple ID.
 
 ## Chat export
 
-Saves every message of the senders you name, over any period, to one `chat-export.txt` on the
-iPhone. Only Shortcuts can read Messages, and opening messages one by one is slow, so the Shortcut
-hands hasoub the chat names of 500 messages at a time and opens only the positions hasoub picks.
+Saves every message of the senders you name, from a date until now, to one `chat-export.txt` on the
+iPhone. Only Shortcuts can read Messages, so a Shortcut reads one page of at most 500 messages and
+ends; the app then starts it again for the next page with a silent notification. When one run reads
+several pages, iOS asks for permission again and again, even after Always Allow. The app chooses the
+dates of each page and halves a page that is too full. A broken run is repeated, and a paused export
+continues where it stopped. Needs iOS 27 (the notification automation); on iOS 26 the Shortcut can be
+run by hand once per page.
 
 Layout, oldest first:
 
@@ -32,60 +36,32 @@ yyyy-MM-dd HH:mm:ss | <chat name>
 ----------
 ```
 
-A sender name matches any chat name that contains it, ignoring case. A message fetched twice is
-written once. The export stays in the app until you delete it or start a new one; it is not backed
-up and is never sent anywhere by the app.
-
-Actions: **New chat export**; **Chat positions to open** (Chat names, Wanted senders, Messages in
-page, Last date of page); **Add message to chat export** (Date, Chat name, Text); **Get chat export
-file** (optional, to use the file inside a Shortcut). If Shortcuts hands over fewer chat names than
-there are messages, every message of that page is opened and checked, which is slow but complete;
-the app counts such pages.
-
-### Before the first run
-
-- Settings > Apps > Shortcuts > Advanced: turn on "Allow Sharing Large Amounts of Data". Without it iOS may stop or ask when 500 chat names are handed to hasoub.
-- The first run asks for permission to read Messages and to share with hasoub. Choose Always Allow.
-- Keep the phone unlocked and charging during a long export.
+A sender name matches any chat name that contains it, ignoring case. A message read twice is written
+once. The export stays in the app until you delete it or start a new one; it is not backed up and is
+never sent anywhere by the app.
 
 ### The Shortcut
 
-1. New chat export (hasoub).
-2. Ask for Input, type Text: "Sender names, separate several with |". Set Variable "wanted".
-3. Ask for Input, type Date: "Export from which date?". Set Variable "cursor".
-4. Repeat 500 times. Steps 5 to 11 are inside it.
-5. Find Messages: ONE filter, Date is after "cursor". Sort by Date, Oldest First. Limit on, 500. No sender or content filter.
-6. Count Items in the found Messages.
-7. Get Item from List: Last Item of the found Messages.
-8. Chat positions to open (hasoub): Chat names = the found Messages, then tap it and choose Conversation; Wanted senders = "wanted"; Messages in page = the Count; Last date of page = the Date of the last item.
-9. Repeat with Each of the positions. Inside: Get Item from List, Item at Index = Repeat Item, from the found Messages; then Add message to chat export (hasoub): Date = its Date, Chat name = its Conversation, Text = its Content. End this Repeat.
-10. If Count is less than 500: Stop This Shortcut. End If. (An empty page stops here too.)
-11. Adjust Date: subtract 1 second from the Date of the last item. Set Variable "cursor" to the result.
-12. End the Repeat 500 times.
+1. Import from date (hasoub).
+2. Import to date (hasoub).
+3. Find Message, All are true: Date is after "Import from date"; Date is before "Import to date". Sort by Date, Oldest First. Limit on, 500.
+4. Count Items in Message.
+5. Import senders (hasoub).
+6. Messages to read (hasoub): Count.
+7. Repeat with each item in "Messages to read". Steps 8 to 14 are inside it.
+8. Get Item at Index "Repeat Item" from Message.
+9. Match "Import senders" in Item from List > Conversation.
+10. If Matches has any value. Steps 11 to 14 are inside it.
+11. Format Date: Item from List > Date. Date Format: ISO 8601, Include ISO 8601 Time on.
+12. Dictionary, three Text rows: chat = Item from List > Conversation; date = Formatted Date; body = Item from List > Body.
+13. Text: Dictionary.
+14. Save import message (hasoub): Text. Then End If, End Repeat.
+15. Finish import page (hasoub), after End Repeat.
 
-Open hasoub > Chat export to see the count and dates, and to share chat-export.txt. Add no notification, alert or Show Result action.
+Then add the automation "When I receive a notification from hasoub", with no filter, running at once without asking. It starts the Shortcut again for every page. The app sends these notifications silently.
 
-### Prompt for the Shortcuts builder
-
-The same text the app's copy button gives:
-
-```
-Create a shortcut named "Export Chat Fast". Use exactly these actions in this order.
-
-1. The action "New chat export" from the app hasoub.
-2. Ask for Input, type Text, with the prompt "Sender names, separate several with |". Set variable "wanted" to the answer.
-3. Ask for Input, type Date, with the prompt "Export from which date?". Set variable "cursor" to the answer.
-4. Repeat 500 times. Steps 5 to 11 are inside this repeat.
-5. Find Messages with ONLY ONE filter: Date is after the variable "cursor". Sort by Date, order Oldest First. Turn Limit ON and get 500 items. Do NOT add a filter for sender, contact, conversation or content.
-6. Count the items found in step 5.
-7. Get Item from List: Last Item of the messages found in step 5.
-8. The hasoub action "Chat positions to open": Chat names is the Conversation property of the messages found in step 5 (the whole list, not one item); Wanted senders is the variable "wanted"; Messages in page is the count from step 6; Last date of page is the Date property of the item from step 7.
-9. Repeat with each item in the result of step 8. Inside this inner repeat: Get Item from List, Item at Index, using the inner Repeat Item as the index, from the messages found in step 5. Then the hasoub action "Add message to chat export": Date is that item's Date, Chat name is that item's Conversation, Text is that item's Content. End the inner repeat.
-10. If the count from step 6 is less than 500, Stop This Shortcut. End the If.
-11. Adjust Date: subtract 1 second from the Date property of the item from step 7. Set variable "cursor" to the result. Then end the Repeat 500 times.
-
-Rules: do not add any notification, alert, Show Result or Quick Look action. Do not use any AI model. Do not send, delete or mark any message as read. Do not use Get Contents of URL.
-```
+Then open hasoub > Chat export, type the senders, choose the date and tap Start export. Choose Always
+Allow when iOS asks during the first page. Keep the phone unlocked and charging during a long export.
 
 ## Install (SideStore)
 

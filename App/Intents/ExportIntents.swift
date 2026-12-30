@@ -1,14 +1,53 @@
 import AppIntents
 import Foundation
 import HasoubCore
+import UserNotifications
 
-// The chat export actions. None of them opens the app, shows a dialog or posts a notification.
-// Inputs that may be empty are optional, so Shortcuts never stops to ask for them.
+// The chat export actions. One Shortcut run reads one page; "Finish import page" posts a silent
+// notification, and the Shortcut's automation starts the next run from it. In one run that reads
+// several pages iOS asks for permission again for every page.
 
 extension ChatExport {
     static let shared = ChatExport(directory: FileManager.default
         .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("chat-export", isDirectory: true))
+}
+
+/// The notifications that start the Shortcut.
+enum PageSignal {
+    private static let prefix = "import-page-"
+
+    static func allowed() async throws -> Bool {
+        try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
+    }
+
+    /// `after`: one second lets the current run end first; the long one restarts a broken run.
+    static func send(after seconds: TimeInterval = 1) async throws {
+        let content = UNMutableNotificationContent()
+        content.title = "hasoub import"
+        content.body = "Next page"
+        content.interruptionLevel = .passive
+        try await UNUserNotificationCenter.current().add(UNNotificationRequest(
+            identifier: prefix + UUID().uuidString, content: content,
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)))
+    }
+
+    static func ready() async throws {
+        let content = UNMutableNotificationContent()
+        content.title = "hasoub export"
+        content.body = "The export is ready."
+        try await UNUserNotificationCenter.current().add(UNNotificationRequest(
+            identifier: "import-ready", content: content, trigger: nil))
+    }
+
+    /// Removes waiting restarts and the used page notifications.
+    static func clear() async {
+        let center = UNUserNotificationCenter.current()
+        let waiting = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(prefix) }
+        center.removePendingNotificationRequests(withIdentifiers: waiting)
+        let shown = await center.deliveredNotifications().map(\.request.identifier).filter { $0.hasPrefix(prefix) }
+        center.removeDeliveredNotifications(withIdentifiers: shown)
+    }
 }
 
 /// Shortcuts shows an intent error's text only for this protocol.
@@ -19,93 +58,106 @@ struct ExportIntentError: Error, CustomLocalizedStringResourceConvertible {
     static func wrap<T>(_ work: () async throws -> T) async throws -> T {
         do {
             return try await work()
-        } catch let failure as ChatSelection.Failure {
-            throw ExportIntentError(message: failure.localizedDescription)
         } catch {
             throw ExportIntentError(message: "hasoub cannot use its export file: \(error.localizedDescription) Unlock the phone and run again.")
         }
     }
 }
 
-struct NewChatExportIntent: AppIntent {
-    static var title: LocalizedStringResource = "New chat export"
-    static var description = IntentDescription("Deletes the previous chat export and starts an empty one.")
+struct ImportFromDateIntent: AppIntent {
+    static var title: LocalizedStringResource = "Import from date"
+    static var description = IntentDescription("Begins one page of the chat export and returns the date to search after.")
     static var openAppWhenRun = false
 
+    func perform() async throws -> some IntentResult & ReturnsValue<Date> {
+        let now = Date()
+        let date = try await ExportIntentError.wrap {
+            try await ChatExport.shared.withJob { $0.beginPage(now: now) }
+        }
+        await PageSignal.clear()
+        let running = try await ExportIntentError.wrap { try await ChatExport.shared.state().job?.running ?? false }
+        // If this run breaks, start the page again in ten minutes.
+        if running { try? await PageSignal.send(after: 600) }
+        return .result(value: date ?? now.addingTimeInterval(86_400))
+    }
+}
+
+struct ImportToDateIntent: AppIntent {
+    static var title: LocalizedStringResource = "Import to date"
+    static var description = IntentDescription("Returns the date to search before.")
+    static var openAppWhenRun = false
+
+    func perform() async throws -> some IntentResult & ReturnsValue<Date> {
+        let now = Date()
+        let job = try await ExportIntentError.wrap { try await ChatExport.shared.state().job }
+        return .result(value: job?.pageEnd(now: now) ?? now.addingTimeInterval(86_401))
+    }
+}
+
+struct ImportSendersIntent: AppIntent {
+    static var title: LocalizedStringResource = "Import senders"
+    static var description = IntentDescription("Returns the chosen senders as a pattern for Match Text.")
+    static var openAppWhenRun = false
+
+    func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        let wanted = try await ExportIntentError.wrap { try await ChatExport.shared.state().job?.wanted ?? [] }
+        return .result(value: Senders.pattern(wanted))
+    }
+}
+
+struct MessagesToReadIntent: AppIntent {
+    static var title: LocalizedStringResource = "Messages to read"
+    static var description = IntentDescription("From the number of found messages, returns the positions to open.")
+    static var openAppWhenRun = false
+
+    @Parameter(title: "Count")
+    var count: Int
+
+    static var parameterSummary: some ParameterSummary { Summary("Messages to read of \(\.$count)") }
+
+    func perform() async throws -> some IntentResult & ReturnsValue<[Int]> {
+        let count = count
+        let positions = try await ExportIntentError.wrap {
+            try await ChatExport.shared.withJob { $0.positions(count: count) }
+        }
+        return .result(value: positions ?? [])
+    }
+}
+
+struct SaveImportMessageIntent: AppIntent {
+    static var title: LocalizedStringResource = "Save import message"
+    static var description = IntentDescription("Adds one message to the chat export on this iPhone. Nothing is sent anywhere.")
+    static var openAppWhenRun = false
+
+    @Parameter(title: "Message")
+    var message: String
+
+    static var parameterSummary: some ParameterSummary { Summary("Save import message \(\.$message)") }
+
     func perform() async throws -> some IntentResult {
-        try await ExportIntentError.wrap { try await ChatExport.shared.start() }
+        let message = message
+        _ = try await ExportIntentError.wrap { try await ChatExport.shared.add(handedOver: message) }
         return .result()
     }
 }
 
-struct ChatPositionsIntent: AppIntent {
-    static var title: LocalizedStringResource = "Chat positions to open"
-    static var description = IntentDescription("From one page's chat names, returns the positions of the messages from the wanted senders.")
+struct FinishImportPageIntent: AppIntent {
+    static var title: LocalizedStringResource = "Finish import page"
+    static var description = IntentDescription("Ends the page and starts the next one with a silent notification.")
     static var openAppWhenRun = false
 
-    @Parameter(title: "Chat names")
-    var names: [String]?
-
-    @Parameter(title: "Wanted senders")
-    var wanted: String
-
-    @Parameter(title: "Messages in page")
-    var count: Int
-
-    @Parameter(title: "Last date of page")
-    var pageEnd: Date?
-
-    static var parameterSummary: some ParameterSummary {
-        Summary("Positions of \(\.$wanted) among \(\.$names)") {
-            \.$count
-            \.$pageEnd
+    func perform() async throws -> some IntentResult {
+        let next = try await ExportIntentError.wrap { try await ChatExport.shared.withJob { $0.finishPage() } }
+        switch next {
+        case .page?:
+            await PageSignal.clear()
+            try await PageSignal.send()
+        case .done?:
+            await PageSignal.clear()
+            try? await PageSignal.ready()
+        case .nothing?, nil:
+            break
         }
-    }
-
-    func perform() async throws -> some IntentResult & ReturnsValue<[Int]> {
-        let result = try await ExportIntentError.wrap {
-            try await ChatExport.shared.select(names: names ?? [], wanted: wanted, count: count, pageEnd: pageEnd)
-        }
-        return .result(value: result.positions)
-    }
-}
-
-struct AddExportMessageIntent: AppIntent {
-    static var title: LocalizedStringResource = "Add message to chat export"
-    static var description = IntentDescription("Adds one message to the chat export on this iPhone. Nothing is sent anywhere.")
-    static var openAppWhenRun = false
-
-    @Parameter(title: "Date")
-    var date: Date?
-
-    @Parameter(title: "Chat name")
-    var chat: String?
-
-    @Parameter(title: "Text")
-    var text: String?
-
-    static var parameterSummary: some ParameterSummary {
-        Summary("Add \(\.$text) from \(\.$chat) to the chat export") {
-            \.$date
-        }
-    }
-
-    func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        guard let date else { return .result(value: "no date, skipped") }
-        let outcome = try await ExportIntentError.wrap {
-            try await ChatExport.shared.add(ExportMessage(date: date, chat: chat ?? "", text: text ?? ""))
-        }
-        return .result(value: outcome == .added ? "added" : "other chat, skipped")
-    }
-}
-
-struct ChatExportFileIntent: AppIntent {
-    static var title: LocalizedStringResource = "Get chat export file"
-    static var description = IntentDescription("Returns chat-export.txt, oldest message first.")
-    static var openAppWhenRun = false
-
-    func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> {
-        let built = try await ExportIntentError.wrap { try await ChatExport.shared.buildFile() }
-        return .result(value: IntentFile(fileURL: built.url, filename: ChatExport.fileName, type: .plainText))
+        return .result()
     }
 }

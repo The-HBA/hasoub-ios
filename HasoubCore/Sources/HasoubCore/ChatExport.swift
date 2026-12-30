@@ -15,18 +15,11 @@ public struct ExportMessage: Codable, Hashable, Sendable {
 
 /// What is known about the current export apart from the messages themselves.
 public struct ExportState: Codable, Equatable, Sendable {
-    public static let maxChatNames = 2000
-
-    /// The wanted names of the last page asked about; added messages are checked against them.
-    public var wanted: [String] = []
-    public var pages = 0
-    public var messagesLookedAt = 0
-    /// Pages whose every message had to be opened (see `ChatSelection`).
-    public var pagesOpenedInFull = 0
-    /// The last message date of the last page.
-    public var reached: Date?
-    /// Chat names seen in the pages, with their message counts, to find a sender's exact name.
-    public var chatNames: [String: Int] = [:]
+    public var job: ImportJob?
+    /// Messages handed over, doubles from overlapping pages included.
+    public var saved = 0
+    /// Handed over but not understood (wrong wiring, or a date in another format).
+    public var unreadable = 0
 
     public init() {}
 }
@@ -40,6 +33,7 @@ public struct ExportSummary: Equatable, Sendable {
 public enum AddOutcome: Equatable, Sendable {
     case added
     case otherChat
+    case unreadable
 }
 
 /// The chat export on disk: messages are appended one JSON line each (the file is never rewritten
@@ -60,11 +54,24 @@ public actor ChatExport {
 
     // MARK: writing
 
-    /// Throws away the previous export.
-    public func start() throws {
+    /// Throws away the previous export and starts a new one.
+    public func start(wanted: [String], from: Date, to: Date) throws {
         try delete()
         try prepare()
-        try save(ExportState())
+        var state = ExportState()
+        state.job = ImportJob(wanted: wanted, start: from, end: to)
+        try save(state)
+    }
+
+    /// Changes the job and stores it before the result is used.
+    public func withJob<T: Sendable>(_ change: @Sendable (inout ImportJob) -> T) throws -> T? {
+        var state = try load()
+        guard var job = state.job else { return nil }
+        let result = change(&job)
+        state.job = job
+        try prepare()
+        try save(state)
+        return result
     }
 
     public func delete() throws {
@@ -74,35 +81,30 @@ public actor ChatExport {
         }
     }
 
-    /// One page of chat names: returns the positions the Shortcut should open.
-    public func select(names: [String], wanted: String, count: Int, pageEnd: Date?, pageSize: Int = 500) throws -> ChatSelection.Result {
-        let wantedNames = ChatSelection.wanted(wanted)
-        let result = try ChatSelection.select(names: names, wanted: wantedNames, count: count)
-        try prepare()
+    /// One message as the Shortcut hands it over.
+    @discardableResult
+    public func add(handedOver text: String) throws -> AddOutcome {
         var state = try load()
-        if let pageEnd, count >= pageSize, state.reached == pageEnd { throw ChatSelection.Failure.notAdvancing }
-        state.wanted = wantedNames
-        if count > 0 {
-            state.pages += 1
-            state.messagesLookedAt += count
-            if result.openedAll { state.pagesOpenedInFull += 1 }
-            if let pageEnd { state.reached = pageEnd }
-            for name in ChatSelection.normalize(names, count: count) where !name.isEmpty {
-                if state.chatNames[name] != nil || state.chatNames.count < ExportState.maxChatNames {
-                    state.chatNames[name, default: 0] += 1
-                }
-            }
+        guard let message = ImportMessage.parse(text) else {
+            state.unreadable += 1
+            try prepare()
+            try save(state)
+            return .unreadable
         }
-        try save(state)
-        return result
+        let outcome = try add(message)
+        if outcome == .added {
+            state.saved += 1
+            try save(state)
+        }
+        return outcome
     }
 
     /// Appends one message. Overlapping pages may add it twice; the text file keeps it once.
     @discardableResult
     public func add(_ message: ExportMessage) throws -> AddOutcome {
         try prepare()
-        let wanted = try load().wanted
-        if !wanted.isEmpty && !ChatSelection.matches(message.chat, wanted) { return .otherChat }
+        let wanted = try load().job?.wanted ?? []
+        if !wanted.isEmpty && !Senders.matches(message.chat, wanted) { return .otherChat }
         var line = try JSONEncoder().encode(message)
         line.append(0x0A)
         if !FileManager.default.fileExists(atPath: log.path) {
