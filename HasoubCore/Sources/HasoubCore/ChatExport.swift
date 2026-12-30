@@ -100,6 +100,9 @@ public actor ChatExport {
             state.saved += 1
             state.job?.note(readable: true, now: now)
             try save(state)
+        } else {
+            state.job?.touch(now: now)
+            try save(state)
         }
         return outcome
     }
@@ -109,7 +112,7 @@ public actor ChatExport {
     public func add(_ message: ExportMessage) throws -> AddOutcome {
         guard let wanted = try load().job?.wanted else { return .noExport }
         try prepare()
-        if !Senders.matches(message.chat, wanted) { return .otherChat }
+        if !ChatNames.matches(message.chat, wanted) { return .otherChat }
         var line = try JSONEncoder().encode(message)
         line.append(0x0A)
         if !FileManager.default.fileExists(atPath: log.path) {

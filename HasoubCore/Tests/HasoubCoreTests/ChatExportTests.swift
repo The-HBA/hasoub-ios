@@ -5,6 +5,8 @@ final class ImportJobTests: XCTestCase {
     private let day: TimeInterval = 86_400
     private let start = Date(timeIntervalSince1970: 1_550_000_000)
 
+    private func names(_ n: Int) -> [String] { Array(repeating: "a", count: n) }
+
     /// Plays the Shortcut against invented message dates; returns the dates it opened.
     private func play(_ dates: [Date], _ job: inout ImportJob, maxRuns: Int = 5_000) -> (Set<Date>, runs: Int) {
         var opened = Set<Date>(), runs = 0
@@ -14,7 +16,7 @@ final class ImportJobTests: XCTestCase {
             let n = job.beginPage(now: job.end)
             let a = job.pageStart(now: job.end), b = job.pageEnd(now: job.end)
             let page = Array(all.filter { $0 > a && $0 < b }.prefix(ImportJob.pageLimit))
-            for p in job.positions(page: n, count: page.count, now: job.end) { opened.insert(page[p - 1]) }
+            for p in job.positions(page: n, count: page.count, names: page.map { _ in "a" }, now: job.end) { opened.insert(page[p - 1]) }
             if job.finishPage(n) != .page { break }
         }
         return (opened, runs)
@@ -53,7 +55,7 @@ final class ImportJobTests: XCTestCase {
         var job = ImportJob(wanted: ["a"], start: start, end: start.addingTimeInterval(day), lastPage: 0)
         var now = job.end
         XCTAssertEqual(job.beginPage(now: now), 1)
-        _ = job.positions(page: 1, count: 10, now: now)
+        _ = job.positions(page: 1, count: 10, names: names(10), now: now)
         for n in 2...ImportJob.maxAttempts {
             now += 600
             XCTAssertEqual(job.beginPage(now: now), n)
@@ -73,14 +75,14 @@ final class ImportJobTests: XCTestCase {
         var job = ImportJob(wanted: ["a"], start: start, end: start.addingTimeInterval(100 * day))
         let now = job.end
         let a = job.beginPage(now: now)
-        _ = job.positions(page: a, count: 10, now: now)
+        _ = job.positions(page: a, count: 10, names: names(10), now: now)
         XCTAssertEqual(job.beginPage(now: now + 60), 0)         // A still works: nobody takes its page
         let b = job.beginPage(now: now + 600)                   // A was quiet too long
-        _ = job.positions(page: b, count: 10, now: now + 600)
+        _ = job.positions(page: b, count: 10, names: names(10), now: now + 600)
         XCTAssertEqual(job.finishPage(b), .page)
         let reached = job.from
         let c = job.beginPage(now: now + 601)
-        _ = job.positions(page: c, count: 10, now: now + 601)
+        _ = job.positions(page: c, count: 10, names: names(10), now: now + 601)
         XCTAssertEqual(job.finishPage(a), .nothing)
         XCTAssertEqual(job.finishPage(0), .nothing)
         XCTAssertEqual(job.from, reached)
@@ -93,9 +95,9 @@ final class ImportJobTests: XCTestCase {
         let n = job.beginPage(now: job.end)
         XCTAssertEqual(job.finishPage(n), .nothing)      // no count arrived
         job.pause()
-        XCTAssertEqual(job.positions(page: n, count: 3, now: job.end), [])
+        XCTAssertEqual(job.positions(page: n, count: 3, names: names(3), now: job.end), [])
         job.resume()
-        XCTAssertEqual(job.positions(page: n, count: 3, now: job.end), [])
+        XCTAssertEqual(job.positions(page: n, count: 3, names: names(3), now: job.end), [])
         XCTAssertEqual(job.finishPage(n), .nothing)
         XCTAssertEqual(job.from, start)
     }
@@ -103,7 +105,7 @@ final class ImportJobTests: XCTestCase {
     func testUnreadablePageStopsWithoutMoving() {
         var job = ImportJob(wanted: ["a"], start: start, end: start.addingTimeInterval(day))
         let n = job.beginPage(now: job.end)
-        _ = job.positions(page: n, count: 2, now: job.end)
+        _ = job.positions(page: n, count: 2, names: names(2), now: job.end)
         job.note(readable: false, now: job.end)
         XCTAssertEqual(job.finishPage(n), .failed)
         XCTAssertFalse(job.running)
@@ -114,7 +116,7 @@ final class ImportJobTests: XCTestCase {
         var job = ImportJob(wanted: ["a"], start: start, end: start.addingTimeInterval(100 * day))
         for readable in [true, false] {
             let n = job.beginPage(now: job.end)
-            _ = job.positions(page: n, count: 1, now: job.end)
+            _ = job.positions(page: n, count: 1, names: names(1), now: job.end)
             job.note(readable: readable, now: job.end)
             XCTAssertEqual(job.finishPage(n), .page)
         }
@@ -124,21 +126,52 @@ final class ImportJobTests: XCTestCase {
         var old = ImportJob(wanted: ["a"], start: start, end: start.addingTimeInterval(day), lastPage: 1_000)
         var new = ImportJob(wanted: ["a"], start: start, end: start.addingTimeInterval(day), lastPage: 2_000)
         let a = old.beginPage(now: old.end), b = new.beginPage(now: new.end)
-        _ = new.positions(page: b, count: 1, now: new.end)
+        _ = new.positions(page: b, count: 1, names: names(1), now: new.end)
         XCTAssertEqual(new.finishPage(a), .nothing)
         XCTAssertEqual(new.finishPage(b), .done)
     }
 
-    func testSenders() throws {
-        XCTAssertEqual(Senders.parse(" Alpha | |beta|"), ["Alpha", "beta"])
-        let wanted = ["Al.pha", "بنك"]
-        let regex = try NSRegularExpression(pattern: Senders.pattern(wanted))
-        for name in ["AL.PHA-SHOP", "Alxpha", "بنك تجريبي", "", "other"] {
-            let hit = regex.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)) != nil
-            XCTAssertEqual(hit, Senders.matches(name, wanted), name)
+    func testOnlyTheChosenChatsAreOpened() {
+        func open(_ names: [String], _ count: Int) -> (ImportJob, [Int]) {
+            var job = ImportJob(wanted: ["Alpha", "بنك"], start: start, end: start.addingTimeInterval(day))
+            let n = job.beginPage(now: job.end)
+            let p = job.positions(page: n, count: count, names: names, now: job.end)
+            return (job, p)
         }
-        let none = try NSRegularExpression(pattern: Senders.pattern([]))
-        XCTAssertNil(none.firstMatch(in: "x", range: NSRange(location: 0, length: 1)))
+        XCTAssertEqual(open(["alpha ", "Alpha 2", "\u{2068}Alpha\u{2069}", "", "بنك"], 5).1, [1, 3, 5])
+        XCTAssertEqual(open(["x\r\n\nAlpha"], 3).1, [3])
+        XCTAssertEqual(open(["Alpha"], 1).1, [1])
+        let (dropped, all) = open(["Alpha", "x"], 3)            // one empty name was dropped
+        XCTAssertEqual(all, [1, 2, 3])
+        XCTAssertEqual(dropped.openedInFull, 1)
+    }
+
+    func testNoNamesAtAllStops() {
+        var job = ImportJob(wanted: ["a"], start: start, end: start.addingTimeInterval(day))
+        let n = job.beginPage(now: job.end)
+        XCTAssertEqual(job.positions(page: n, count: 50, names: [], now: job.end), [])
+        XCTAssertEqual(job.finishPage(n), .failed)
+        XCTAssertEqual(job.problem, .noNames)
+        XCTAssertEqual(job.from, start)
+        job.resume()
+        XCTAssertNil(job.problem)
+    }
+
+    func testRanges() {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "UTC")!
+        func d(_ s: String) -> Date { ISO8601DateFormatter().date(from: s)! }
+        let now = d("2026-12-30T17:00:00Z")
+        func r(_ x: ExportRange, _ a: String = "2026-12-30T17:00:00Z", _ b: String = "2026-12-30T17:00:00Z") -> [Date] {
+            let v = x.dates(now: now, calendar: c, from: d(a), to: d(b)); return [v.start, v.end]
+        }
+        XCTAssertEqual(r(.today), [d("2026-12-30T00:00:00Z"), now])
+        XCTAssertEqual(r(.week), [d("2026-12-23T00:00:00Z"), now])
+        XCTAssertEqual(r(.month), [d("2026-11-30T00:00:00Z"), now])
+        XCTAssertEqual(r(.threeMonths), [d("2026-09-30T00:00:00Z"), now])
+        XCTAssertEqual(r(.year), [d("2025-12-30T00:00:00Z"), now])
+        XCTAssertEqual(r(.custom, "2020-01-05T10:00:00Z", "2020-02-01T09:00:00Z"), [d("2020-01-05T00:00:00Z"), d("2020-02-02T00:00:00Z")])
+        XCTAssertEqual(r(.custom, "2026-12-30T10:00:00Z", "2026-12-01T09:00:00Z"), [d("2026-12-01T00:00:00Z"), now])
     }
 
     func testMessageText() {
@@ -173,7 +206,7 @@ final class ChatExportTests: XCTestCase {
 
     func testLayoutOrderAndDuplicates() async throws {
         let export = ChatExport(directory: directory)
-        try await export.start(wanted: ["alp"], from: Date(timeIntervalSince1970: 0), to: Date(timeIntervalSince1970: 1000))
+        try await export.start(wanted: ["alpha"], from: Date(timeIntervalSince1970: 0), to: Date(timeIntervalSince1970: 1000))
         for m in [message(60, "second\nline two"), message(0, "first"), message(60, "second\nline two"),
                   message(120, "first"), message(120.5, "first")] {
             try await export.add(m)
@@ -205,7 +238,7 @@ final class ChatExportTests: XCTestCase {
         let export = ChatExport(directory: directory)
         let early = try await export.add(message(1, "a"))
         XCTAssertEqual(early, .noExport)
-        try await export.start(wanted: ["alp"], from: Date(timeIntervalSince1970: 0), to: Date(timeIntervalSince1970: 1000))
+        try await export.start(wanted: ["alpha"], from: Date(timeIntervalSince1970: 0), to: Date(timeIntervalSince1970: 1000))
         var left = try await export.messages()
         XCTAssertTrue(left.isEmpty)
         try await export.add(message(1, "a"))
@@ -223,7 +256,7 @@ final class ChatExportTests: XCTestCase {
 
     func testHandedOverMessagesAndStoredState() async throws {
         let export = ChatExport(directory: directory)
-        try await export.start(wanted: ["alp"], from: Date(timeIntervalSince1970: 0), to: Date(timeIntervalSince1970: 1000))
+        try await export.start(wanted: ["alpha"], from: Date(timeIntervalSince1970: 0), to: Date(timeIntervalSince1970: 1000))
         let json = "{\"chat\":\"Alpha\",\"date\":\"2020-11-04T17:04:05Z\",\"body\":\"a\"}"
         let kept = try await export.add(handedOver: json)
         let other = try await export.add(handedOver: json.replacingOccurrences(of: "Alpha", with: "Other"))
@@ -239,7 +272,7 @@ final class ChatExportTests: XCTestCase {
 
     func testCutOffLineDoesNotSwallowTheNext() async throws {
         let export = ChatExport(directory: directory)
-        try await export.start(wanted: ["alp"], from: Date(timeIntervalSince1970: 0), to: Date(timeIntervalSince1970: 1000))
+        try await export.start(wanted: ["alpha"], from: Date(timeIntervalSince1970: 0), to: Date(timeIntervalSince1970: 1000))
         try await export.add(message(1, "a"))
         let log = directory.appendingPathComponent("messages.jsonl")
         let handle = try FileHandle(forWritingTo: log)
@@ -253,7 +286,7 @@ final class ChatExportTests: XCTestCase {
 
     func testTensOfThousandsStayFast() async throws {
         let export = ChatExport(directory: directory)
-        try await export.start(wanted: ["alp"], from: Date(timeIntervalSince1970: 0), to: Date(timeIntervalSince1970: 1000))
+        try await export.start(wanted: ["alpha"], from: Date(timeIntervalSince1970: 0), to: Date(timeIntervalSince1970: 1000))
         let began = Date()
         for i in 0..<30_000 {
             try await export.add(message(Double(i), "invented message number \(i)"))
@@ -263,5 +296,26 @@ final class ChatExportTests: XCTestCase {
         let took = Date().timeIntervalSince(began)
         print("30000 appends and one build: \(took) s")
         XCTAssertLessThan(took, 60)
+    }
+}
+
+final class ChatListTests: XCTestCase {
+    func testScan() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("list-\(UUID().uuidString)/chats.json")
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let list = ChatList(file: file), now = Date()
+        var task = try await list.task(now: now)
+        XCTAssertEqual(task, "messages")
+        try await list.request(now: now)
+        task = try await list.task(now: now + 5)
+        XCTAssertEqual(task, "chats")
+        task = try await list.task(now: now + 700)
+        XCTAssertEqual(task, "messages")
+        try await list.receive(["Alpha\nBeta\n\nalpha"], now: now + 9)
+        task = try await list.task(now: now + 10)
+        XCTAssertEqual(task, "messages")
+        let content = try await ChatList(file: file).content()
+        XCTAssertEqual(content.names, ["Alpha", "Beta"])
+        XCTAssertEqual(content.scannedAt?.timeIntervalSince1970 ?? 0, (now + 9).timeIntervalSince1970, accuracy: 0.01)
     }
 }

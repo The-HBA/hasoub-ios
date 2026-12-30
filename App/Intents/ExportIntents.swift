@@ -13,12 +13,22 @@ extension ChatExport {
         .appendingPathComponent("chat-export", isDirectory: true))
 }
 
+extension ChatList {
+    static let shared = ChatList(file: FileManager.default
+        .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("chat-list.json"))
+}
+
 /// The notifications that start the Shortcut.
 enum PageSignal {
     private static let prefix = "import-page-"
 
-    static func allowed() async throws -> Bool {
-        try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
+    struct NotAllowed: LocalizedError {
+        var errorDescription: String? { "Allow notifications for hasoub in iOS Settings. They start the Shortcut." }
+    }
+
+    static func requireAllowed() async throws {
+        guard try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) else { throw NotAllowed() }
     }
 
     /// `after`: one second lets the current run end first; the long one restarts a broken run.
@@ -110,20 +120,38 @@ struct ImportToDateIntent: AppIntent {
     }
 }
 
-struct ImportSendersIntent: AppIntent {
-    static var title: LocalizedStringResource = "Import senders"
-    static var description = IntentDescription("Returns the chosen senders as a pattern for Match Text.")
+struct ImportTaskIntent: AppIntent {
+    static var title: LocalizedStringResource = "Import task"
+    static var description = IntentDescription("Returns what this run has to do: chats (list the chats) or messages.")
     static var openAppWhenRun = false
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        let wanted = try await ExportIntentError.wrap { try await ChatExport.shared.state().job?.wanted ?? [] }
-        return .result(value: Senders.pattern(wanted))
+        let now = Date()
+        return .result(value: try await ExportIntentError.wrap { try await ChatList.shared.task(now: now) })
+    }
+}
+
+struct SaveChatListIntent: AppIntent {
+    static var title: LocalizedStringResource = "Save chat list"
+    static var description = IntentDescription("Keeps the names of your chats on this iPhone, to choose from in hasoub. Nothing is sent anywhere.")
+    static var openAppWhenRun = false
+
+    @Parameter(title: "Chat names")
+    var names: [String]?
+
+    static var parameterSummary: some ParameterSummary { Summary("Save chat list \(\.$names)") }
+
+    func perform() async throws -> some IntentResult {
+        let names = names ?? [], now = Date()
+        try await ExportIntentError.wrap { try await ChatList.shared.receive(names, now: now) }
+        await PageSignal.clear()
+        return .result()
     }
 }
 
 struct MessagesToReadIntent: AppIntent {
     static var title: LocalizedStringResource = "Messages to read"
-    static var description = IntentDescription("From the number of found messages, returns the positions to open.")
+    static var description = IntentDescription("From one page's chat names, returns the positions of the chosen chats' messages.")
     static var openAppWhenRun = false
 
     @Parameter(title: "Count")
@@ -132,12 +160,17 @@ struct MessagesToReadIntent: AppIntent {
     @Parameter(title: "Page")
     var page: Int
 
-    static var parameterSummary: some ParameterSummary { Summary("Messages to read of \(\.$count) in page \(\.$page)") }
+    @Parameter(title: "Chat names")
+    var names: [String]?
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Messages to read of \(\.$count) in page \(\.$page) from \(\.$names)")
+    }
 
     func perform() async throws -> some IntentResult & ReturnsValue<[Int]> {
-        let count = count, page = page, now = Date()
+        let count = count, page = page, names = names ?? [], now = Date()
         let positions = try await ExportIntentError.wrap {
-            try await ChatExport.shared.withJob { $0.positions(page: page, count: count, now: now) }
+            try await ChatExport.shared.withJob { $0.positions(page: page, count: count, names: names, now: now) }
         }
         return .result(value: positions ?? [])
     }

@@ -1,26 +1,5 @@
 import Foundation
 
-/// The sender names of an export, and how a chat name is compared with them.
-public enum Senders {
-    /// Split at "|", trimmed, empty ones left out.
-    public static func parse(_ text: String) -> [String] {
-        text.split(separator: "|")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-    }
-
-    /// Case-insensitive "contains" against any of the wanted names.
-    public static func matches(_ name: String, _ wanted: [String]) -> Bool {
-        wanted.contains { name.range(of: $0, options: .caseInsensitive) != nil }
-    }
-
-    /// The same rule as a pattern for the Shortcuts action Match Text.
-    public static func pattern(_ wanted: [String]) -> String {
-        guard !wanted.isEmpty else { return "(?!)" }    // matches nothing
-        return "(?i)" + wanted.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
-    }
-}
-
 /// Reads a long history one page per Shortcut run. The app owns the dates: iOS asks again for every
 /// further page that one run shares, and a date taken from a message would count as shared data too.
 ///
@@ -34,11 +13,14 @@ public struct ImportJob: Codable, Equatable, Sendable {
     static let shortestWindow: TimeInterval = 2
     /// Runs that may start on one page without finishing it before the export pauses.
     static let maxAttempts = 4
+    /// With this many messages or more, no chat names at all means a wiring mistake.
+    static let namesExpected = 10
     /// A run seen working this recently is still going, so another one must not take its page.
     static let quietTime: TimeInterval = 300
 
     public enum Phase: String, Codable, Sendable { case waiting, asked, reading, split }
     public enum Next: Equatable, Sendable { case nothing, page, done, failed }
+    public enum Problem: String, Codable, Sendable { case noNames, unreadable }
 
     public private(set) var wanted: [String]
     public private(set) var start: Date
@@ -55,6 +37,12 @@ public struct ImportJob: Codable, Equatable, Sendable {
     public private(set) var lookedAt = 0
     /// Windows that could not be made short enough: they may hold more than the limit.
     public private(set) var overfull = 0
+    /// Pages whose names did not line up with their messages, so every message was opened.
+    public private(set) var openedInFull = 0
+    /// Why the export stopped by itself, when the Shortcut's wiring is the likely cause.
+    public private(set) var problem: Problem?
+    /// The Shortcut has run at least once for this export.
+    public private(set) var begun = false
     private var pageCount = 0
     private var page: Int
     private var savedAny = false
@@ -83,6 +71,7 @@ public struct ImportJob: Codable, Equatable, Sendable {
     /// current number can choose positions or finish, so a late run never moves another run's page.
     public mutating func beginPage(now: Date) -> Int {
         guard running else { return 0 }
+        begun = true
         if phase == .asked || phase == .reading, let lastActivity,
            abs(now.timeIntervalSince(lastActivity)) < Self.quietTime { return 0 }
         attempts += 1
@@ -110,8 +99,8 @@ public struct ImportJob: Codable, Equatable, Sendable {
         running ? to.addingTimeInterval(1) : now.addingTimeInterval(86_400 + 1)
     }
 
-    /// How many messages were found: the positions to open, none when the window must be split.
-    public mutating func positions(page number: Int, count: Int, now: Date) -> [Int] {
+    /// The positions of the chosen chats' messages, none when the window must be split.
+    public mutating func positions(page number: Int, count: Int, names: [String], now: Date) -> [Int] {
         guard running, number == page, phase == .asked, count >= 0 else { return [] }
         lastActivity = now
         let length = to.timeIntervalSince(from)
@@ -125,8 +114,22 @@ public struct ImportJob: Codable, Equatable, Sendable {
         }
         pageCount = count
         phase = .reading
-        return count == 0 ? [] : Array(1...count)
+        if count == 0 { return [] }
+        let names = names.count == count ? names : ChatNames.lines(names)
+        if names.count == count {
+            return names.enumerated().compactMap { ChatNames.matches($1, wanted) ? $0 + 1 : nil }
+        }
+        if names.allSatisfy(\.isEmpty) && count >= Self.namesExpected {
+            problem = .noNames
+            return []
+        }
+        // Shortcuts may drop empty names, which shifts later positions: open all, `add` checks each.
+        openedInFull += 1
+        return Array(1...count)
     }
+
+    /// The run is still working, even if the message was not wanted.
+    mutating func touch(now: Date) { lastActivity = now }
 
     /// A message of the page arrived.
     mutating func note(readable: Bool, now: Date) {
@@ -145,8 +148,9 @@ public struct ImportJob: Codable, Equatable, Sendable {
             phase = .waiting
             return .page
         case .reading:
-            if pageUnreadable > 0 && !savedAny {
-                // Nothing was ever readable: wrong wiring would otherwise run through the whole history and save nothing.
+            if pageUnreadable > 0 && !savedAny { problem = .unreadable }
+            if problem != nil {
+                // Wrong wiring would otherwise run through the whole history and save nothing.
                 running = false
                 phase = .waiting
                 return .failed
@@ -172,6 +176,7 @@ public struct ImportJob: Codable, Equatable, Sendable {
         guard !finished else { return }
         running = true
         stuck = false
+        problem = nil
         attempts = 0
         phase = .waiting
     }

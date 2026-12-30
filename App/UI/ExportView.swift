@@ -4,8 +4,12 @@ import HasoubCore
 /// The chat export: choosing senders and dates, progress, sharing and deleting the file.
 struct ExportView: View {
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage("exportSenders") private var senders = ""
-    @State private var from = Calendar.current.date(byAdding: .month, value: -3, to: Date()) ?? Date()
+    /// One chosen chat per line.
+    @AppStorage("exportChats") private var chosenLines = ""
+    @AppStorage("exportRange") private var range = ExportRange.month
+    @State private var from = Calendar.current.date(byAdding: .year, value: -1, to: Date()) ?? Date()
+    @State private var to = Date()
+    @State private var startedAt: Date?
     @State private var state = ExportState()
     @State private var summary: ExportSummary?
     @State private var file: URL?
@@ -16,6 +20,10 @@ struct ExportView: View {
 
     private var job: ImportJob? { state.job }
     private var running: Bool { job?.running ?? false }
+    private var chosen: [String] { chosenLines.split(separator: "\n").map(String.init) }
+    private var chosenBinding: Binding<[String]> {
+        Binding(get: { chosen }, set: { chosenLines = $0.joined(separator: "\n") })
+    }
 
     var body: some View {
         List {
@@ -24,27 +32,37 @@ struct ExportView: View {
             }
 
             Section {
-                TextField("Senders, separated by |", text: $senders)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                DatePicker("From", selection: $from, in: ...Date(), displayedComponents: .date)
+                NavigationLink {
+                    ChatPickerView(chosen: chosenBinding, exportRunning: running)
+                } label: {
+                    LabeledContent("Chats", value: chosen.isEmpty ? "Choose" : chosen.joined(separator: ", "))
+                        .lineLimit(2)
+                }
+                Picker("Dates", selection: $range) {
+                    ForEach(ExportRange.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                if range == .custom {
+                    DatePicker("From", selection: $from, in: ...Date(), displayedComponents: .date)
+                    DatePicker("To", selection: $to, in: ...Date(), displayedComponents: .date)
+                }
                 Button("Start export") {
                     Task {
                         if await ChatExport.shared.hasMessages() { confirmStart = true } else { start() }
                     }
                 }
-                .disabled(working || running || Senders.parse(senders).isEmpty)
+                .disabled(working || running || chosen.isEmpty)
             } header: {
                 Text("New export")
             } footer: {
-                Text("Type each sender as Messages shows it. Try 3 months first.")
+                Text("Every message is saved as it is read. Pause keeps what is there, and you can share it; Continue goes on.")
             }
 
             if let job {
                 Section("Progress") {
                     ProgressView(value: job.progress)
                     LabeledContent("State", value: status(job))
-                    LabeledContent("Reached", value: job.from.formatted(date: .abbreviated, time: .omitted))
+                    LabeledContent("Dates", value: "\(day(job.start)) to \(day(job.end))")
+                    LabeledContent("Reached", value: day(job.from))
                     LabeledContent("Pages read", value: "\(job.pages)")
                     LabeledContent("Messages looked at", value: "\(job.lookedAt)")
                     LabeledContent("Saved", value: "\(state.saved)")
@@ -54,6 +72,17 @@ struct ExportView: View {
                     }
                     if job.overfull > 0 {
                         Text("\(job.overfull) moments held too many messages; some may be missing.").font(.callout)
+                    }
+                    if job.openedInFull > 0 {
+                        LabeledContent("Pages opened in full (slow)", value: "\(job.openedInFull)")
+                    }
+                    if job.problem == .noNames {
+                        Text("No chat names arrived. In \"Messages to read\" set Chat names to Message > Conversation.")
+                            .font(.callout).foregroundStyle(.red)
+                    }
+                    if running, !job.begun, let startedAt, Date().timeIntervalSince(startedAt) > 45 {
+                        Text("The Shortcut has not started. Is its automation on? You can also run the Shortcut once by hand now.")
+                            .font(.callout).foregroundStyle(.red)
                     }
                     if job.finished && job.lookedAt == 0 {
                         Text("No message was found at all. Check the two dates in Find Message.")
@@ -110,24 +139,28 @@ struct ExportView: View {
     private func status(_ job: ImportJob) -> String {
         if job.finished { return "Finished" }
         if job.stuck { return "Stopped: one page failed several times" }
+        if job.problem != nil { return "Stopped: check the Shortcut" }
         return job.running ? "Reading" : "Paused"
     }
 
     private func start() {
-        let wanted = Senders.parse(senders)
-        let day = Calendar.current.startOfDay(for: from)
+        let wanted = chosen
+        let dates = range.dates(now: Date(), calendar: .current, from: from, to: to)
+        startedAt = Date()
         run {
-            try await askForNotifications()
+            try await PageSignal.requireAllowed()
             await PageSignal.clear()
-            try await ChatExport.shared.start(wanted: wanted, from: day, to: Date())
+            try await ChatList.shared.cancelRequest()
+            try await ChatExport.shared.start(wanted: wanted, from: dates.start, to: dates.end)
             try await PageSignal.send()
         }
     }
 
     private func resume() {
         run {
-            try await askForNotifications()
+            try await PageSignal.requireAllowed()
             await PageSignal.clear()
+            try await ChatList.shared.cancelRequest()
             _ = try await ChatExport.shared.withJob { $0.resume() }
             try await PageSignal.send()
         }
@@ -140,11 +173,7 @@ struct ExportView: View {
         }
     }
 
-    private func askForNotifications() async throws {
-        guard try await PageSignal.allowed() else {
-            throw ExportProblem(errorDescription: "Allow notifications for hasoub in iOS Settings. They start the Shortcut for every page.")
-        }
-    }
+    private func day(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .omitted) }
 
     private func run(_ work: @escaping () async throws -> Void) {
         working = true
@@ -173,8 +202,4 @@ struct ExportView: View {
             problem = error.localizedDescription
         }
     }
-}
-
-struct ExportProblem: LocalizedError {
-    var errorDescription: String?
 }

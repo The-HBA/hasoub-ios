@@ -20,7 +20,7 @@ the app is sideloaded with SideStore and a free Apple ID.
 
 ## Chat export
 
-Saves every message of the senders you name, from a date until now, to one `chat-export.txt` on the
+Saves every message of the chats you choose, between two dates, to one `chat-export.txt` on the
 iPhone. Only Shortcuts can read Messages, so a Shortcut reads one page of at most 500 messages and
 ends; the app then starts it again for the next page with a silent notification. When one run reads
 several pages, iOS asks for permission again and again, even after Always Allow. The app chooses the
@@ -36,33 +36,38 @@ yyyy-MM-dd HH:mm:ss | <chat name>
 ----------
 ```
 
-A sender name matches any chat name that contains it, ignoring case. A message read twice is written
+The Shortcut hands over the chat names of a page and opens only the messages of the chosen chats. If the
+names do not line up with the messages, it opens the whole page, and the app drops the other chats' messages
+without saving them. The list of chat names stays on the iPhone. A message read twice is written
 once. The export stays in the app until you delete it or start a new one; it is not backed up and is
 never sent anywhere by the app.
 
 ### The Shortcut
 
-1. Begin import page (hasoub).
-2. Import from date (hasoub).
-3. Import to date (hasoub).
-4. Find Message, All are true: Date is after "Import from date"; Date is before "Import to date". Sort by Date, Oldest First. Limit on, 500.
-5. Count Items in Message.
-6. Import senders (hasoub).
-7. Messages to read (hasoub): Count, and Page = Begin import page.
-8. Repeat with each item in "Messages to read". Steps 9 to 15 are inside it.
-9. Get Item at Index "Repeat Item" from Message.
-10. Match "Import senders" in Item from List > Conversation.
-11. If Matches has any value. Steps 12 to 15 are inside it.
-12. Format Date: Item from List > Date. Date Format: ISO 8601, Include ISO 8601 Time on.
-13. Dictionary, three Text rows: chat = Item from List > Conversation; date = Formatted Date; body = Item from List > Body.
-14. Text: Dictionary.
-15. Save import message (hasoub): Text. Then End If, End Repeat.
-16. Finish import page (hasoub), after End Repeat: Page = Begin import page.
+1. Import task (hasoub).
+2. If "Import task" is chats. Steps 3 to 5 are inside it.
+3. Find Conversation, no filter. Sort by Date, Latest First. Limit on, 500.
+4. Save chat list (hasoub): Conversation > Display Name.
+5. Stop this shortcut. Then End If.
+6. Begin import page (hasoub).
+7. Import from date (hasoub).
+8. Import to date (hasoub).
+9. Find Message, All are true: Date is after "Import from date"; Date is before "Import to date". Sort by Date, Oldest First. Limit on, 500.
+10. Count Items in Message.
+11. Messages to read (hasoub): Count; Page = Begin import page; Chat names = Message > Conversation.
+12. Repeat with each item in "Messages to read". Steps 13 to 17 are inside it.
+13. Get Item at Index "Repeat Item" from Message.
+14. Format Date: Item from List > Date. Date Format: ISO 8601, Include ISO 8601 Time on.
+15. Dictionary, three Text rows: chat = Item from List > Conversation; date = Formatted Date; body = Item from List > Body.
+16. Text: Dictionary.
+17. Save import message (hasoub): Text. Then End Repeat.
+18. Finish import page (hasoub): Page = Begin import page.
 
 Then add the automation "When I receive a notification from hasoub", with no filter, running at once without asking. It starts the Shortcut again for every page. The app sends these notifications silently.
 
-Then open hasoub > Chat export, type the senders, choose the date and tap Start export. Choose Always
-Allow when iOS asks during the first page. Keep the phone unlocked and charging during a long export.
+Then open hasoub > Export chats to a file, tap Choose chats > Scan chats, pick the chats and the dates, and
+tap Start export. Choose Always Allow when iOS asks. Keep the phone unlocked and charging during a long
+export. Every message is saved as it is read: Pause keeps what is there, and Continue goes on.
 
 ## Install (SideStore)
 
