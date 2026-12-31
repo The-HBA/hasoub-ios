@@ -131,7 +131,7 @@ struct TitleBar: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, back == nil ? 12 : 8)
         .frame(minHeight: 48)
         .background(Look.title.ignoresSafeArea(edges: .top))
     }

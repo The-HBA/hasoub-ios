@@ -20,7 +20,7 @@ shot() {    # device, name, screen, language
   if [ "$4" = ar ]; then locale=ar_SA; fi
   xcrun simctl terminate "$1" $id >/dev/null 2>&1 || true
   xcrun simctl launch "$1" $id -demo "$3" -AppleLanguages "($4)" -AppleLocale $locale >/dev/null
-  sleep 6
+  sleep 12
   xcrun simctl io "$1" screenshot "$out/$2.png" >/dev/null
 }
 
@@ -28,6 +28,9 @@ start() {
   xcrun simctl boot "$1" || true
   xcrun simctl bootstatus "$1" -b >/dev/null
   xcrun simctl install "$1" "$app"
+  # The first start after installing is slow: let it happen before any picture.
+  xcrun simctl launch "$1" $id -demo home >/dev/null
+  sleep 45
 }
 
 screens="home chats dates check progress finished exports detail sending sent failed pair guide shortcut"
