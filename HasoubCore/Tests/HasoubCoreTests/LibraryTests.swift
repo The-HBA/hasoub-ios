@@ -172,6 +172,22 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(try String(contentsOf: url, encoding: .utf8).contains("| a\none\n----------\n"))
     }
 
+    func testAnExportWithMessagesNeverSaysThatNoneWasFound() async throws {
+        let export = ChatExport(directory: slot)
+        try await export.start(wanted: ["a"], from: t0, to: t0.addingTimeInterval(3600))
+        // Handed over, but no page that counted it ever finished.
+        try await export.add(handedOver: #"{"chat":"a","date":"2023-11-14T22:13:25Z","body":"x"}"#)
+        try await finish(export)
+        var state = try await export.state()
+        XCTAssertEqual(state.job?.lookedAt, 0)
+        XCTAssertFalse(state.nothingFound)
+
+        try await export.start(wanted: ["a"], from: t0, to: t0.addingTimeInterval(3600))
+        try await finish(export)
+        state = try await export.state()
+        XCTAssertTrue(state.nothingFound)
+    }
+
     func testChatsSortByHowManyMessagesAreKnown() {
         let sorted = ChatNames.sorted(["x", "Bee", "y", "cee"], by: ["bee": 3, "cee": 9])
         XCTAssertEqual(sorted, ["cee", "Bee", "x", "y"])

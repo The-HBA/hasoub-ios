@@ -92,6 +92,23 @@ final class LiveServerTests: XCTestCase {
         XCTAssertEqual(calls, ["begin"])
     }
 
+    func testThreeExportsWaiting() async throws {
+        let pairing = try pairing()
+        var failure: UploadFailure?
+        var taken = 0
+        while failure == nil && taken < 4 {
+            let one = ExportMessage(date: Date(timeIntervalSince1970: 1_767_225_600), chat: "Example Bank",
+                                    text: "waiting \(taken)")
+            do {
+                _ = try await Uploader(pairing: pairing, send: send).upload(UploadPlan(messages: [one])) { _, _ in }
+                taken += 1
+            } catch {
+                failure = error as? UploadFailure
+            }
+        }
+        XCTAssertEqual(failure, .tooManyWaiting, "after \(taken)")
+    }
+
     func testAWrongToken() async throws {
         let pairing = try pairing("not-the-token")
         do {

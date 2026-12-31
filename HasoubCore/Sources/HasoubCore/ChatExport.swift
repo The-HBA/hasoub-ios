@@ -26,6 +26,9 @@ public struct ExportState: Codable, Equatable, Sendable {
     public var completedAt: Date?
 
     public init() {}
+
+    /// Read to the end and not one message met: never true when any message was handed over.
+    public var nothingFound: Bool { job?.finished == true && job?.lookedAt == 0 && saved == 0 && unreadable == 0 }
 }
 
 public struct ExportSummary: Equatable, Sendable {

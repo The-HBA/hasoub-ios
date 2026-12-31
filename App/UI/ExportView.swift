@@ -208,7 +208,7 @@ struct ExportView: View {
                 ForEach(job.seen, id: \.self) { Text($0).pixel().textSelection(.enabled) }
             }
         }
-        if job.finished && job.lookedAt == 0 {
+        if state.nothingFound {
             Warning(T("No message was found at all. Check the two dates in Find Message."))
         }
     }
