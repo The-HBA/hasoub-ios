@@ -76,9 +76,6 @@ struct DemoRoot: View {
                 _ = try? await export.add(ExportMessage(date: end.addingTimeInterval(Double(i - count) * 600),
                                                         chat: chat, text: "message \(i)"))
             }
-            // One handed over as the Shortcut does it, so the export does not look empty-handed.
-            let at = ISO8601DateFormatter().string(from: end)
-            _ = try? await export.add(handedOver: "{\"chat\":\"\(banks[0])\",\"date\":\"\(at)\",\"body\":\"last\"}")
             // Read to the end; the newest one stays part way when its progress is to be shown.
             let part = age == 1 && Demo.screen == "progress"
             _ = try? await export.withJob { job in

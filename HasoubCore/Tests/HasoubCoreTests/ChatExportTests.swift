@@ -282,6 +282,10 @@ final class ChatExportTests: XCTestCase {
         let export = ChatExport(directory: directory)
         try await export.start(wanted: ["alpha"], from: Date(timeIntervalSince1970: 0), to: Date(timeIntervalSince1970: 1000))
         let json = "{\"chat\":\"Alpha\",\"date\":\"2020-11-04T17:04:05Z\",\"body\":\"a\"}"
+        _ = try await export.withJob { job in
+            let page = job.beginPage(now: Date())
+            _ = job.positions(page: page, count: 1, names: ["alpha"], now: Date())
+        }
         let kept = try await export.add(handedOver: json)
         let other = try await export.add(handedOver: json.replacingOccurrences(of: "Alpha", with: "Other"))
         let bad = try await export.add(handedOver: "x")

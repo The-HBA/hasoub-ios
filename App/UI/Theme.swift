@@ -151,6 +151,7 @@ struct PixelArrow: Shape {
 
 /// One screen: title bar, windows that scroll, and the buttons of this step at the bottom.
 struct Screen<Content: View, Footer: View>: View {
+    @Environment(\.dynamicTypeSize) private var type
     let title: String
     var back: (() -> Void)?
     @ViewBuilder var content: Content
@@ -163,19 +164,25 @@ struct Screen<Content: View, Footer: View>: View {
                 VStack(alignment: .leading, spacing: 12) { content }
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                // With very large letters the buttons would fill the screen: they then scroll with the page.
+                if type.isAccessibilitySize { buttons }
             }
             .scrollDismissesKeyboard(.interactively)
-            if Footer.self != EmptyView.self {
-                VStack(spacing: 8) { footer }
-                    .padding(12)
-                    .frame(maxWidth: .infinity)
-                    .background(Look.ground)
-                    .overlay(alignment: .top) { Look.shadow.frame(height: 1) }
-            }
+            if !type.isAccessibilitySize { buttons }
         }
         .background(Look.ground.ignoresSafeArea())
         .foregroundStyle(Look.ink)
         .toolbar(.hidden, for: .navigationBar)
+    }
+
+    @ViewBuilder private var buttons: some View {
+        if Footer.self != EmptyView.self {
+            VStack(spacing: 8) { footer }
+                .padding(12)
+                .frame(maxWidth: .infinity)
+                .background(Look.ground)
+                .overlay(alignment: .top) { Look.shadow.frame(height: 1) }
+        }
     }
 }
 
@@ -320,6 +327,7 @@ struct BlockBar: View {
         .background(Look.row)
         .bevel(sunk: true)
         .accessibilityElement()
+        .accessibilityLabel(T("Progress"))
         .accessibilityValue("\(Int(fraction * 100))%")
     }
 }

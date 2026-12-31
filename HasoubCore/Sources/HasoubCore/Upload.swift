@@ -93,6 +93,8 @@ public enum UploadFailure: Error, Equatable, Sendable {
     /// Something answered 200, but not hasoub.
     case notHasoub
     case empty
+    /// The export on this phone cannot be read.
+    case cannotRead
     case server(Int)
 }
 

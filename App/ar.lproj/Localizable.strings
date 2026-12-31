@@ -1,6 +1,5 @@
 /* Keys are the English texts. Names of Shortcuts actions stay as Shortcuts shows them. */
 "Allow notifications for Hasoub in iOS Settings. They start the Shortcut." = "اسمح بإشعارات حاسوب من إعدادات الآيفون. هي التي تشغّل الاختصار.";
-"Hasoub import" = "استيراد حاسوب";
 "Reading goes on" = "القراءة مستمرة";
 "Hasoub export" = "تصدير حاسوب";
 "The export stopped. Open Hasoub." = "توقف التصدير. افتح حاسوب.";
@@ -110,13 +109,13 @@
 "Stopped: the same dates failed several times. Check the Shortcut, then tap Continue." = "توقف: تعذّرت التواريخ نفسها عدة مرات. راجع الاختصار ثم اضغط تابع.";
 "No chat names arrived. In \"Messages to read\" set Chat names to Message > Conversation." = "لم تصل أسماء المحادثات. في ⁦Messages to read⁩ اجعل ⁦Chat names⁩ = ⁦Message > Conversation⁩.";
 "Messages that could not be read: %@. Check Format Date (ISO 8601 with time) and the Dictionary rows chat, date, body." = "رسائل تعذّرت قراءتها: ⁨%@⁩. راجع ⁦Format Date⁩ (⁦ISO 8601⁩ مع الوقت) وأسطر القاموس ⁦chat, date, body⁩.";
-"Find Message seems to stop at %@ messages. Set its Limit to %@. Meanwhile Hasoub reads shorter stretches of dates, which is slower." = "يبدو أن ⁦Find Message⁩ يقف عند ⁨%@⁩ رسالة. اجعل حدّه ⁨%@⁩. إلى ذلك يقرأ حاسوب فترات أقصر، وهذا أبطأ.";
+"Find Message seems to stop at %@ messages. Set its Limit to %@. Meanwhile Hasoub reads shorter stretches of dates, which is slower." = "يبدو أن ⁦Find Message⁩ يقف عند هذا العدد من الرسائل: ⁨%@⁩. اجعل حدّه ⁨%@⁩. إلى ذلك يقرأ حاسوب فترات أقصر، وهذا أبطأ.";
 "Moments with too many messages: %@. Some may be missing." = "لحظات فيها رسائل أكثر من اللازم: ⁨%@⁩. قد ينقص بعضها.";
-"Slow: the chat names did not line up with the messages (%@ times), so every message was opened." = "بطيء: لم تطابق أسماء المحادثات الرسائل (⁨%@⁩ مرة)، ففُتحت كل رسالة.";
+"Slow: the chat names did not line up with the messages (%@ times), so every message was opened." = "بطيء: لم تطابق أسماء المحادثات الرسائل، ففُتحت كل رسالة. عدد المرات: ⁨%@⁩";
 "Names met in these dates" = "الأسماء في هذه التواريخ";
 "No message of the chosen chats was found in these dates. If you expected some, compare the names:" = "لم توجد رسالة من المحادثات المختارة في هذه التواريخ. إن كنت تتوقع رسائل فقارن الأسماء:";
 "No message was found at all. Check the two dates in Find Message." = "لم توجد أي رسالة. راجع التاريخين في ⁦Find Message⁩.";
-"The last %@ exports stay on this iPhone, and every unfinished one." = "تبقى في هذا الآيفون آخر ⁨%@⁩ تصديرات، وكل تصدير لم يكتمل.";
+"The last %@ exports stay on this iPhone, and every unfinished one." = "تبقى في هذا الآيفون التصديرات الأخيرة (العدد: ⁨%@⁩)، وكل تصدير لم يكتمل.";
 "No export yet." = "لا تصدير بعد.";
 "Cannot be read" = "تعذّرت قراءته";
 "Messages: %@" = "الرسائل: ⁨%@⁩";
@@ -156,7 +155,7 @@
 "The header %@ in the pairing code has no text value." = "الترويسة ⁨%@⁩ في رمز الربط بلا قيمة نصية.";
 "The address must be Hasoub's ingest address, ending in /ingest." = "يجب أن يكون عنوان استقبال حاسوب، وآخره ⁦/ingest⁩.";
 "Back" = "رجوع";
-"Sent %@ of %@ messages" = "أُرسل ⁨%@⁩ من ⁨%@⁩ رسالة";
+"Sent %@ of %@ messages" = "الرسائل المرسلة: ⁨%@⁩ من ⁨%@⁩";
 "Keep Hasoub open." = "أبقِ حاسوب مفتوحاً.";
 "Sent" = "تم الإرسال";
 "Messages sent: %@" = "الرسائل المرسلة: ⁨%@⁩";
@@ -169,12 +168,11 @@
 "Hasoub refused this iPhone's token. Pair again with a new code." = "رفض حاسوب مفتاح هذا الآيفون. اربط من جديد برمز جديد.";
 "Refused before the token was checked (the proxy or its secret). Pair again so the extra headers are right." = "رُفض الطلب قبل فحص المفتاح (الوسيط أو سرّه). اربط من جديد لتصح الترويسات.";
 "This Hasoub cannot take exports yet. Update Hasoub, or let your proxy pass /ingest/upload. You can also save a copy and add the file in Hasoub." = "حاسوب هذا لا يستقبل التصديرات بعد. حدّثه، أو اسمح للوسيط بتمرير ⁦/ingest/upload⁩. ويمكنك حفظ نسخة وإضافة الملف في حاسوب.";
-"The export is too large for Hasoub (at most 200000 messages or 64 MB of text). Export fewer chats or dates." = "التصدير أكبر مما يقبله حاسوب (200000 رسالة أو 64 ميغابايت من النص). صدّر محادثات أو تواريخ أقل.";
+"The export is too large for Hasoub (at most 200000 messages or 64 MB of text). Export fewer chats or dates." = "التصدير أكبر مما يقبله حاسوب (الحد: الرسائل 200000، والنص 64 ميغابايت). صدّر محادثات أو تواريخ أقل.";
 "Too many wrong tries from this address. Wait a while, then try again." = "محاولات خاطئة كثيرة من هذا العنوان. انتظر قليلاً ثم حاول.";
 "Three exports already wait in Hasoub. Open Hasoub, use or delete one, then send again." = "في حاسوب ثلاثة تصديرات تنتظر. افتح حاسوب واستعمل أحدها أو احذفه ثم أرسل من جديد.";
 "Hasoub no longer has this upload. Try again to send it from the start." = "لم يعد هذا الإرسال في حاسوب. حاول من جديد ليُرسل من أوله.";
 "The address answered, but not as Hasoub (a sign-in page or a proxy?). Try again." = "أجاب العنوان، لكنه ليس حاسوب (صفحة دخول أو وسيط؟). حاول من جديد.";
-"This export has no messages that can be read." = "لا رسائل تُقرأ في هذا التصدير.";
 "Hasoub answered with error %@. Try again." = "أجاب حاسوب بالخطأ ⁨%@⁩. حاول من جديد.";
 "Today" = "اليوم";
 "Last 7 days" = "آخر 7 أيام";
@@ -207,4 +205,10 @@
 "Text: Dictionary." = "⁦Text: Dictionary⁩.";
 "Save import message (Hasoub): Text. Then End Repeat." = "⁦Save import message: Text⁩. ثم ⁦End Repeat⁩.";
 "Finish import page (Hasoub): Page = Begin import page." = "⁦Finish import page: Page = Begin import page⁩.";
-"Then add the automation \"When I receive a notification from Hasoub\", with no filter, running at once without asking. It starts the Shortcut again for the next messages. The app sends these notifications silently." = "ثم أضف أتمتة ⁦When I receive a notification⁩ من حاسوب، بلا تصفية، وتعمل فوراً دون سؤال. هي تشغّل الاختصار من جديد للرسائل التالية. يرسل التطبيق هذه الإشعارات بصمت.";
+"Then add the automation \"When I receive a notification from Hasoub\", with the filter Title contains \"hasoub import\", running at once without asking. It starts the Shortcut again for the next messages. The app sends these notifications silently." = "ثم أضف أتمتة ⁦When I receive a notification⁩ من حاسوب، مع شرط ⁦Title contains \"hasoub import\"⁩، وتعمل فوراً دون سؤال. هي تشغّل الاختصار من جديد للرسائل التالية. يرسل التطبيق هذه الإشعارات بصمت.";
+"Unexpected answer %@." = "جواب غير متوقع: ⁨%@⁩.";
+"The Shortcut is still reading. Wait a moment, then try again." = "الاختصار ما زال يقرأ. انتظر قليلاً ثم حاول من جديد.";
+"This export has no messages." = "لا رسائل في هذا التصدير.";
+"This export could not be read from the iPhone. Unlock the phone and try again." = "تعذّرت قراءة هذا التصدير من الآيفون. افتح قفل الهاتف ثم حاول من جديد.";
+"Progress" = "التقدم";
+"Space used (MB)" = "المساحة المستعملة (ميغابايت)";

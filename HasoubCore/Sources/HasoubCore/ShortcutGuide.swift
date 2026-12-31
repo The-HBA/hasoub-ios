@@ -23,5 +23,5 @@ public enum ShortcutGuide {
         "Finish import page (Hasoub): Page = Begin import page.",
     ]
 
-    public static let trigger = "Then add the automation \"When I receive a notification from Hasoub\", with no filter, running at once without asking. It starts the Shortcut again for the next messages. The app sends these notifications silently."
+    public static let trigger = "Then add the automation \"When I receive a notification from Hasoub\", with the filter Title contains \"hasoub import\", running at once without asking. It starts the Shortcut again for the next messages. The app sends these notifications silently."
 }

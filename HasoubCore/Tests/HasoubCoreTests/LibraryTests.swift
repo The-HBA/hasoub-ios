@@ -175,7 +175,13 @@ final class LibraryTests: XCTestCase {
     func testAnExportWithMessagesNeverSaysThatNoneWasFound() async throws {
         let export = ChatExport(directory: slot)
         try await export.start(wanted: ["a"], from: t0, to: t0.addingTimeInterval(3600))
-        // Handed over, but no page that counted it ever finished.
+        // Handed over, but the page that counted it never finished.
+        let self0 = t0
+        _ = try await export.withJob { job in
+            let now = self0.addingTimeInterval(9_000)
+            let page = job.beginPage(now: now)
+            _ = job.positions(page: page, count: 1, names: ["a"], now: now)
+        }
         try await export.add(handedOver: #"{"chat":"a","date":"2023-11-14T22:13:25Z","body":"x"}"#)
         try await finish(export)
         var state = try await export.state()
@@ -186,6 +192,30 @@ final class LibraryTests: XCTestCase {
         try await finish(export)
         state = try await export.state()
         XCTAssertTrue(state.nothingFound)
+    }
+
+    func testTheSpaceTheExportsTake() async throws {
+        let export = ChatExport(directory: slot)
+        try await make(export, [message(1)], at: 1)
+        let small = await export.list()[0].bytes
+        XCTAssertGreaterThan(small, 0)
+        try await make(export, (0..<200).map { message($0) }, at: 2)
+        let big = await export.list()[0].bytes
+        XCTAssertGreaterThan(big, small)
+    }
+
+    func testAnExportThatCannotBeReadSaysSoBeforeSending() async throws {
+        let export = ChatExport(directory: slot)
+        try FileManager.default.createDirectory(at: slot, withIntermediateDirectories: true)
+        try Data("damaged\n".utf8).write(to: slot.appendingPathComponent("messages.jsonl"))
+        let id = await export.list()[0].id
+        do { _ = try await export.uploadPlan(of: id); XCTFail() }
+        catch { XCTAssertEqual(error as? UploadFailure, .cannotRead) }
+        try FileManager.default.removeItem(at: slot.appendingPathComponent("messages.jsonl"))
+        try FileManager.default.createDirectory(at: slot.appendingPathComponent("messages.jsonl"),
+                                                withIntermediateDirectories: true)
+        do { _ = try await export.uploadPlan(of: id); XCTFail() }
+        catch { XCTAssertEqual(error as? UploadFailure, .cannotRead) }
     }
 
     func testChatsSortByHowManyMessagesAreKnown() {

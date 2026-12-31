@@ -32,6 +32,8 @@ public struct KeptExport: Equatable, Identifiable, Sendable {
     public var last: Date?
     /// The chats with messages, most first.
     public var chats: [ChatCount]
+    /// What it takes on the phone.
+    public var bytes: Int
 }
 
 /// The last complete exports stay on the phone, and every one that can still be continued.
@@ -62,9 +64,22 @@ extension ChatExport {
         try build(in: folder(of: id), timeZone: timeZone).url
     }
 
+    /// An export ready to send. Anything that cannot be read says so, never that there is nothing.
+    public func uploadPlan(of id: String) throws -> UploadPlan {
+        let messages: [ExportMessage]
+        do { messages = try self.messages(of: id) } catch { throw UploadFailure.cannotRead }
+        if messages.isEmpty && size(Self.log(folder(of: id))) > 0 { throw UploadFailure.cannotRead }
+        return UploadPlan(messages: messages)
+    }
+
+    private func requireNoRun() throws {
+        if (try? load())?.job?.runIsLive(now: Date()) == true { throw ExportBusy() }
+    }
+
     public func delete(_ id: String) throws {
         let folder = folder(of: id)
         if folder == directory {
+            try requireNoRun()
             try delete()
         } else if FileManager.default.fileExists(atPath: folder.path) {
             try FileManager.default.removeItem(at: folder)
@@ -86,6 +101,7 @@ extension ChatExport {
     /// Makes room for another export: the current one moves to the kept ones, or goes if it holds nothing.
     func setAside() throws {
         cached = nil
+        try requireNoRun()
         guard FileManager.default.fileExists(atPath: directory.path) else { return }
         guard worthKeeping(directory) else { return try delete() }
         var state = try load()
@@ -135,6 +151,11 @@ extension ChatExport {
         ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.intValue ?? 0
     }
 
+    private func files(in folder: URL) -> Int {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        return names.reduce(0) { $0 + size(folder.appendingPathComponent($1)) }
+    }
+
     private func worthKeeping(_ folder: URL) -> Bool {
         let log = Self.log(folder)
         if FileManager.default.fileExists(atPath: log.path) && size(log) > 0 { return true }
@@ -166,7 +187,8 @@ extension ChatExport {
             id: current ? state?.id ?? "current" : folder.lastPathComponent,
             date: state?.completedAt ?? state?.createdAt ?? modified(Self.log(folder)) ?? .distantPast,
             state: kind, isCurrent: current, reading: current && job?.running == true,
-            count: summary?.count ?? 0, first: summary?.first, last: summary?.last, chats: summary?.chats ?? [])
+            count: summary?.count ?? 0, first: summary?.first, last: summary?.last, chats: summary?.chats ?? [],
+            bytes: files(in: folder))
     }
 
     /// Counting means reading every message, so the answer is kept until the messages change.

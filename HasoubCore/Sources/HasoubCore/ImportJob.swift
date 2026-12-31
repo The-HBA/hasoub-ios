@@ -80,6 +80,16 @@ public struct ImportJob: Codable, Equatable, Sendable {
     private var savedAny = false
     private var pageUnreadable = 0
     public private(set) var lastActivity: Date?
+    /// A Shortcut run took a page and has not finished it. A lock or a pause does not end the run itself.
+    private var inRun = false
+
+    /// Such a run may still hand over messages. One silent for `quietTime` is taken for dead.
+    public func runIsLive(now: Date) -> Bool {
+        inRun && lastActivity.map { abs(now.timeIntervalSince($0)) < Self.quietTime } == true
+    }
+
+    /// The current page has asked for its messages, so what is handed over now is its own.
+    public var takesMessages: Bool { inRun && phase == .reading }
 
     private struct Done: Codable, Equatable, Sendable {
         var from: Date
@@ -190,6 +200,7 @@ public struct ImportJob: Codable, Equatable, Sendable {
         if attempts > 1 { window = max(Self.shortestWindow, window / 2) }
         phase = .asked
         page += 1
+        inRun = true
         pageUnreadable = 0
         lastActivity = now
         return page
@@ -271,6 +282,7 @@ public struct ImportJob: Codable, Equatable, Sendable {
 
     /// The run ended. Only the page it read moves the export forward.
     public mutating func finishPage(_ number: Int, now: Date = Date(), locked: Bool = false) -> Next {
+        if number == page { inRun = false }
         if locked { hold(now: now) }
         guard running, number == page else { return .nothing }
         if held { return .held }
@@ -408,6 +420,7 @@ extension ImportJob {
         witnesses = try c.decodeIfPresent(Int.self, forKey: .witnesses) ?? 0
         confirmed = try c.decodeIfPresent(Int.self, forKey: .confirmed)
         probe = try c.decodeIfPresent(Probe.self, forKey: .probe)
+        inRun = try c.decodeIfPresent(Bool.self, forKey: .inRun) ?? false
     }
 }
 

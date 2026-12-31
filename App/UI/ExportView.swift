@@ -269,6 +269,8 @@ struct ExportView: View {
             do {
                 try await work()
                 problem = nil
+            } catch is ExportBusy {
+                problem = T("The Shortcut is still reading. Wait a moment, then try again.")
             } catch {
                 problem = error.localizedDescription
             }

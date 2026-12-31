@@ -43,6 +43,14 @@ public enum AddOutcome: Equatable, Sendable {
     case unreadable
     /// The export was deleted while a run was still going.
     case noExport
+    /// The current page has not asked for messages, so this one belongs to an older run. The export it was for
+    /// never counted that page, and reads those dates again.
+    case notNow
+}
+
+/// A Shortcut run is still going, so no other export may begin yet: its messages would land there.
+public struct ExportBusy: Error, Equatable, Sendable {
+    public init() {}
 }
 
 /// The chat export on disk: messages are appended one JSON line each (the file is never rewritten
@@ -108,7 +116,8 @@ public actor ChatExport {
     @discardableResult
     public func add(handedOver text: String) throws -> AddOutcome {
         var state = try load()
-        guard state.job != nil else { return .noExport }
+        guard let job = state.job else { return .noExport }
+        guard job.takesMessages else { return .notNow }
         let now = Date()
         guard let message = ImportMessage.parse(text) else {
             // A locked phone hands over empty messages; that run is read again.

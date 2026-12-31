@@ -10,6 +10,9 @@ struct ExportsView: View {
         Screen(title: T("My exports"), back: { if !path.isEmpty { path.removeLast() } }) {
             Note(T("The last %@ exports stay on this iPhone, and every unfinished one.", String(ChatExport.keptLimit)),
                  colour: Look.ink2)
+            if let exports, !exports.isEmpty {
+                Fact(T("Space used (MB)"), String(format: "%.1f", Double(exports.reduce(0) { $0 + $1.bytes }) / 1_000_000))
+            }
             if exports?.isEmpty == true { Panel { Note(T("No export yet.")) } }
             ForEach(exports ?? []) { export in
                 Button { path.append(.detail(export.id)) } label: { row(export) }
@@ -110,11 +113,15 @@ struct ExportDetailView: View {
         Task {
             do {
                 try await PageSignal.requireAllowed()
+                // The one under way stops first; its run must end before another begins.
+                _ = try await ChatExport.shared.withJob { $0.pause() }
                 await PageSignal.clear()
                 try await ChatList.shared.cancelRequest()
                 try await ChatExport.shared.resume(id)
                 try await PageSignal.send()
                 path = [.export]
+            } catch is ExportBusy {
+                problem = T("The Shortcut is still reading. Wait a moment, then try again.")
             } catch {
                 problem = error.localizedDescription
             }
@@ -124,9 +131,14 @@ struct ExportDetailView: View {
     private func delete() {
         Task {
             do {
-                if export?.isCurrent == true { await PageSignal.clear() }
+                if export?.isCurrent == true {
+                    _ = try await ChatExport.shared.withJob { $0.pause() }
+                    await PageSignal.clear()
+                }
                 try await ChatExport.shared.delete(id)
                 leave()
+            } catch is ExportBusy {
+                problem = T("The Shortcut is still reading. Wait a moment, then try again.")
             } catch {
                 problem = error.localizedDescription
             }

@@ -70,7 +70,8 @@ enum PageSignal {
     /// `after`: one second lets the current run end first; the long one restarts a broken run.
     static func send(after seconds: TimeInterval = 1) async throws {
         let content = UNMutableNotificationContent()
-        content.title = T("Hasoub import")
+        // The automation looks for this title: not translated.
+        content.title = PageNotification.title
         content.body = T("Reading goes on")
         content.interruptionLevel = .passive
         try await UNUserNotificationCenter.current().add(UNNotificationRequest(

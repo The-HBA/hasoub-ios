@@ -76,8 +76,7 @@ struct UploadView: View {
             do {
                 CaptureStore.shared.reload()
                 guard let pairing = CaptureStore.shared.pairing else { throw UploadFailure.notPaired }
-                let messages = try await ChatExport.shared.messages(of: id)
-                let plan = await Task.detached { UploadPlan(messages: messages) }.value
+                let plan = try await ChatExport.shared.uploadPlan(of: id)
                 let uploader = Uploader(pairing: pairing) { try await Sender.post($0) }
                 let count = try await uploader.upload(plan) { done, total in
                     Task { @MainActor in
@@ -90,7 +89,7 @@ struct UploadView: View {
             } catch let failure as UploadFailure {
                 phase = .failed(failure)
             } catch {
-                phase = .failed(.empty)
+                phase = .failed(.cannotRead)
             }
         }
     }
@@ -107,7 +106,8 @@ struct UploadView: View {
         case .tooManyWaiting: return T("Three exports already wait in Hasoub. Open Hasoub, use or delete one, then send again.")
         case .dropped: return T("Hasoub no longer has this upload. Try again to send it from the start.")
         case .notHasoub: return T("The address answered, but not as Hasoub (a sign-in page or a proxy?). Try again.")
-        case .empty: return T("This export has no messages that can be read.")
+        case .empty: return T("This export has no messages.")
+        case .cannotRead: return T("This export could not be read from the iPhone. Unlock the phone and try again.")
         case .server(let status): return T("Hasoub answered with error %@. Try again.", String(status))
         }
     }

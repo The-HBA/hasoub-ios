@@ -41,6 +41,18 @@ public enum IngestOutcome: Equatable, Sendable {
         return .delivered(stored: reply.stored, invalid: reply.invalid)
     }
 
+    static let unexpected = "Unexpected answer %@."
+
+    /// A reason as a text to translate and its values.
+    public static func translatable(_ reason: String) -> (key: String, values: [String]) {
+        let parts = unexpected.components(separatedBy: "%@")
+        if reason.hasPrefix(parts[0]), reason.hasSuffix(parts[1]) {
+            let status = reason.dropFirst(parts[0].count).dropLast(parts[1].count)
+            if !status.isEmpty && status.allSatisfy(\.isNumber) { return (unexpected, [String(status)]) }
+        }
+        return (reason, [])
+    }
+
     /// Plain-language reasons, matching hasoub's Phone setup test.
     public static func explain(_ status: Int) -> String {
         switch status {
@@ -51,7 +63,7 @@ public enum IngestOutcome: Equatable, Sendable {
         case 413: return "413: the batch was too large."
         case 422: return "422: hasoub did not accept the format."
         case 429: return "429: too many wrong tokens from this address. Wait and try again."
-        default: return "Unexpected answer \(status)."
+        default: return unexpected.replacingOccurrences(of: "%@", with: "\(status)")
         }
     }
 }

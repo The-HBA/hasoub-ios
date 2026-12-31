@@ -18,8 +18,8 @@ struct StoreFile: Codable {
     var lastResult: String?
     var lastResultAt: Date?
     var lastCaptureAt: Date?
-    /// The last result again, as texts to translate: each sentence, then its values.
-    var lastParts: [[String]]?
+    /// The last result again, to show in the app's language.
+    var lastNote: SendNote?
 
     init() {}
 
@@ -31,7 +31,7 @@ struct StoreFile: Codable {
         lastResult = try? c.decodeIfPresent(String.self, forKey: .lastResult)
         lastResultAt = try? c.decodeIfPresent(Date.self, forKey: .lastResultAt)
         lastCaptureAt = try? c.decodeIfPresent(Date.self, forKey: .lastCaptureAt)
-        lastParts = try? c.decodeIfPresent([[String]].self, forKey: .lastParts)
+        lastNote = try? c.decodeIfPresent(SendNote.self, forKey: .lastNote)
     }
 }
 
@@ -150,8 +150,8 @@ final class CaptureStore: ObservableObject {
         if sending { return "Already sending." }
         reload()
         guard loaded else { return "The phone is still locked since it restarted: unlock it once, then run again." }
-        guard let pairing else { return record([[K("Not paired: open Hasoub and pair first.")]]) }
-        if file.queue.waiting.isEmpty { return record([[K("Nothing waiting.")]]) }
+        guard let pairing else { return record(.notPaired) }
+        if file.queue.waiting.isEmpty { return record(.nothingWaiting) }
         sending = true
         defer { sending = false }
         var storedTotal = 0, invalidTotal = 0, batches = 0
@@ -159,8 +159,7 @@ final class CaptureStore: ObservableObject {
         let deadline = Date().addingTimeInterval(20)
         while !file.queue.waiting.isEmpty {
             if batches > 0 && Date() > deadline {
-                return record([[K("Sent %@ so far."), "\(storedTotal)"],
-                               [K("%@ still waiting for the next run."), "\(file.queue.waiting.count)"]])
+                return record(.soFar(stored: storedTotal, waiting: file.queue.waiting.count))
             }
             let batch = file.queue.nextBatch()
             let outcome = await Sender.send(pairing: pairing, batch: batch)
@@ -172,33 +171,39 @@ final class CaptureStore: ObservableObject {
                 save()
                 storedTotal += stored; invalidTotal += invalid; batches += 1
             case .retry(let reason):
-                let sentPart = batches > 0 ? [[K("Sent %@ before the error."), "\(storedTotal)"]] : []
-                return record(sentPart + [[reason], [K("%@ still waiting."), "\(file.queue.waiting.count)"]])
+                return record(.failed(storedBefore: batches > 0 ? storedTotal : nil, reason: reason,
+                                     waiting: file.queue.waiting.count))
             }
         }
-        var parts = [[K("Sent: Hasoub stored %@."), "\(storedTotal)"]]
-        if invalidTotal > 0 { parts.append([K("%@ refused as invalid."), "\(invalidTotal)"]) }
-        return record(parts)
+        return record(.sent(stored: storedTotal, invalid: invalidTotal))
     }
 
     /// Keeps the result and returns it in English, as the Shortcut action always has.
-    private func record(_ parts: [[String]]) -> String {
-        let text = parts.map { $0.count == 1 ? $0[0] : String(format: $0[0], arguments: $0.dropFirst().map { $0 as CVarArg }) }
-            .joined(separator: " ")
-        file.lastResult = text
-        file.lastParts = parts
+    private func record(_ note: SendNote) -> String {
+        file.lastResult = note.english
+        file.lastNote = note
         file.lastResultAt = Date()
         save()
-        return text
+        return note.english
     }
 
     /// The last result in the app's language.
     var lastResultText: String? {
-        guard let parts = file.lastParts else { return file.lastResult }
-        return parts.map { part in
-            // A reason from hasoub's answer is a whole sentence, never a pattern.
-            part.count == 1 ? T(part[0]) : String(format: T(part[0]), arguments: part.dropFirst().map { $0 as CVarArg })
-        }.joined(separator: " ")
+        guard let note = file.lastNote else { return file.lastResult }
+        switch note {
+        case .notPaired: return T("Not paired: open Hasoub and pair first.")
+        case .nothingWaiting: return T("Nothing waiting.")
+        case .soFar(let stored, let waiting):
+            return T("Sent %@ so far.", String(stored)) + " " + T("%@ still waiting for the next run.", String(waiting))
+        case .failed(let before, let reason, let waiting):
+            let found = IngestOutcome.translatable(reason)
+            let why = found.values.first.map { T(found.key, $0) } ?? T(found.key)
+            let sentPart = before.map { T("Sent %@ before the error.", String($0)) + " " } ?? ""
+            return sentPart + why + " " + T("%@ still waiting.", String(waiting))
+        case .sent(let stored, let invalid):
+            let refused = invalid > 0 ? " " + T("%@ refused as invalid.", String(invalid)) : ""
+            return T("Sent: Hasoub stored %@.", String(stored)) + refused
+        }
     }
 
     func clearReceivedList() {

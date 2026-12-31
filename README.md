@@ -97,7 +97,7 @@ iOS Settings).
 17. Save import message (Hasoub): Text. Then End Repeat.
 18. Finish import page (Hasoub): Page = Begin import page.
 
-Then add the automation "When I receive a notification from Hasoub", with no filter, running at once without asking. It starts the Shortcut again for the next messages. The app sends these notifications silently.
+Then add the automation "When I receive a notification from Hasoub", with the filter Title contains "hasoub import", running at once without asking. It starts the Shortcut again for the next messages. The app sends these notifications silently.
 
 Then open Hasoub > Export chats, tap Scan chats, pick the chats, tap Next, pick the dates, and
 tap Start export. Choose Always Allow when iOS asks. Keep the phone unlocked and charging during a long
