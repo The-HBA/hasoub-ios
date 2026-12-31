@@ -121,7 +121,7 @@ struct ExportDetailView: View {
                 try await PageSignal.send()
                 path = [.export]
             } catch is ExportBusy {
-                problem = T("The Shortcut is still reading. Wait a moment, then try again.")
+                problem = T("The export under way is paused, but the Shortcut is still reading. Wait a moment, then try again.")
             } catch {
                 problem = error.localizedDescription
             }
@@ -138,7 +138,7 @@ struct ExportDetailView: View {
                 try await ChatExport.shared.delete(id)
                 leave()
             } catch is ExportBusy {
-                problem = T("The Shortcut is still reading. Wait a moment, then try again.")
+                problem = T("The export under way is paused, but the Shortcut is still reading. Wait a moment, then try again.")
             } catch {
                 problem = error.localizedDescription
             }

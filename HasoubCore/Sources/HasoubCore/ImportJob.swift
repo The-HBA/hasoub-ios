@@ -91,6 +91,8 @@ public struct ImportJob: Codable, Equatable, Sendable {
     /// The current page has asked for its messages, so what is handed over now is its own.
     public var takesMessages: Bool { inRun && phase == .reading }
 
+    var isInRun: Bool { inRun }
+
     private struct Done: Codable, Equatable, Sendable {
         var from: Date
         var at: Date

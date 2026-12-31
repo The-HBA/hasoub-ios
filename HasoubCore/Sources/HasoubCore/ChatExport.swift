@@ -117,8 +117,15 @@ public actor ChatExport {
     public func add(handedOver text: String) throws -> AddOutcome {
         var state = try load()
         guard let job = state.job else { return .noExport }
-        guard job.takesMessages else { return .notNow }
         let now = Date()
+        guard job.takesMessages else {
+            // Held or paused, but its run still hands over: it is alive, so no other export may begin.
+            if job.isInRun {
+                state.job?.touch(now: now)
+                try save(state)
+            }
+            return .notNow
+        }
         guard let message = ImportMessage.parse(text) else {
             // A locked phone hands over empty messages; that run is read again.
             if state.job?.held != true { state.unreadable += 1 }

@@ -208,6 +208,7 @@
 "Then add the automation \"When I receive a notification from Hasoub\", with the filter Title contains \"hasoub import\", running at once without asking. It starts the Shortcut again for the next messages. The app sends these notifications silently." = "ثم أضف أتمتة ⁦When I receive a notification⁩ من حاسوب، مع شرط ⁦Title contains \"hasoub import\"⁩، وتعمل فوراً دون سؤال. هي تشغّل الاختصار من جديد للرسائل التالية. يرسل التطبيق هذه الإشعارات بصمت.";
 "Unexpected answer %@." = "جواب غير متوقع: ⁨%@⁩.";
 "The Shortcut is still reading. Wait a moment, then try again." = "الاختصار ما زال يقرأ. انتظر قليلاً ثم حاول من جديد.";
+"The export under way is paused, but the Shortcut is still reading. Wait a moment, then try again." = "التصدير الجاري متوقف مؤقتًا، لكن الاختصار ما زال يقرأ. انتظر قليلاً ثم حاول من جديد.";
 "This export has no messages." = "لا رسائل في هذا التصدير.";
 "This export could not be read from the iPhone. Unlock the phone and try again." = "تعذّرت قراءة هذا التصدير من الآيفون. افتح قفل الهاتف ثم حاول من جديد.";
 "Progress" = "التقدم";
