@@ -91,6 +91,10 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.screens
     runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 45
+    strategy:                 # one machine for each language: half the time
+      fail-fast: false
+      matrix:
+        language: [en, ar]
     steps:
       - uses: actions/checkout@v4
       - name: Tools
@@ -104,11 +108,11 @@ jobs:
             CODE_SIGNING_ALLOWED=NO build | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
           test -d build/Build/Products/Debug-iphonesimulator/Hasoub.app
       - name: Pictures
-        run: bash scripts/screens.sh build/Build/Products/Debug-iphonesimulator/Hasoub.app screens
+        run: bash scripts/screens.sh build/Build/Products/Debug-iphonesimulator/Hasoub.app screens ${{ matrix.language }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screens
+          name: screens-${{ matrix.language }}
           path: screens
 
   # Every green build of main becomes a GitHub pre-release with the .ipa attached, so the phone

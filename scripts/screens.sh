@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Pictures of every screen of a simulator build, in English and Arabic, with invented data.
-# Usage: scripts/screens.sh path/to/Hasoub.app output-folder   (macOS with Xcode)
+# Usage: scripts/screens.sh path/to/Hasoub.app output-folder [languages]   (macOS with Xcode; default "en ar")
 set -euo pipefail
 app=$1
 out=$2
+languages=${3:-en ar}
 id=io.github.thehba.hasoub
 mkdir -p "$out"
 
@@ -36,12 +37,12 @@ start() {
 screens="home chats dates check progress finished exports detail sending sent failed pair guide shortcut"
 device=${narrow:-$any}
 start "$device"
-for language in en ar; do
+for language in $languages; do
   for screen in $screens; do shot "$device" "$language-$screen" "$screen" "$language"; done
 done
 # Large text.
 xcrun simctl ui "$device" content_size accessibility-large
-for language in en ar; do
+for language in $languages; do
   for screen in home chats detail sent; do shot "$device" "$language-large-$screen" "$screen" "$language"; done
 done
 xcrun simctl ui "$device" content_size large
@@ -49,7 +50,7 @@ xcrun simctl shutdown "$device"
 
 if [ -n "$wide" ] && [ "$wide" != "$device" ]; then
   start "$wide"
-  for language in en ar; do
+  for language in $languages; do
     for screen in home detail; do shot "$wide" "$language-wide-$screen" "$screen" "$language"; done
   done
 fi
