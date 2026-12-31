@@ -10,8 +10,15 @@ struct HasoubApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
-                .environmentObject(store)
+            Group {
+                if Demo.active { DemoRoot() } else { ContentView() }
+            }
+            .environmentObject(store)
+            .environment(\.locale, Language.locale)
+            .environment(\.calendar, Language.calendar)
+            // The look has one set of colours.
+            .preferredColorScheme(.light)
+            .tint(Look.title)
         }
         .onChange(of: scenePhase) { _, phase in
             // Intents may have run while the app was in the background: show their results.

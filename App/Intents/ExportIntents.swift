@@ -60,7 +60,7 @@ enum PageSignal {
     private static let prefix = "import-page-"
 
     struct NotAllowed: LocalizedError {
-        var errorDescription: String? { "Allow notifications for hasoub in iOS Settings. They start the Shortcut." }
+        var errorDescription: String? { T("Allow notifications for Hasoub in iOS Settings. They start the Shortcut.") }
     }
 
     static func requireAllowed() async throws {
@@ -70,8 +70,8 @@ enum PageSignal {
     /// `after`: one second lets the current run end first; the long one restarts a broken run.
     static func send(after seconds: TimeInterval = 1) async throws {
         let content = UNMutableNotificationContent()
-        content.title = "hasoub import"
-        content.body = "Reading goes on"
+        content.title = T("Hasoub import")
+        content.body = T("Reading goes on")
         content.interruptionLevel = .passive
         try await UNUserNotificationCenter.current().add(UNNotificationRequest(
             identifier: prefix + UUID().uuidString, content: content,
@@ -80,7 +80,7 @@ enum PageSignal {
 
     static func tell(_ text: String) async throws {
         let content = UNMutableNotificationContent()
-        content.title = "hasoub export"
+        content.title = T("Hasoub export")
         content.body = text
         try await UNUserNotificationCenter.current().add(UNNotificationRequest(
             identifier: "import-news", content: content, trigger: nil))
@@ -131,7 +131,7 @@ struct BeginImportPageIntent: AppIntent {
         if let begun, begun.running {
             try? await PageSignal.send(after: begun.page == 0 && begun.wait > 1 ? begun.wait : 600)
         }
-        if begun?.stopped == true { try? await PageSignal.tell("The export stopped. Open hasoub.") }
+        if begun?.stopped == true { try? await PageSignal.tell(T("The export stopped. Open Hasoub.")) }
         return .result(value: begun?.page ?? 0)
     }
 }
@@ -258,10 +258,10 @@ struct FinishImportPageIntent: AppIntent {
             try await PageSignal.send(after: job?.waitBeforeNext(now: Date()) ?? 1)
         case .done?:
             await PageSignal.clear()
-            try? await PageSignal.tell("The export is ready.")
+            try? await PageSignal.tell(T("The export is ready."))
         case .failed?:
             await PageSignal.clear()
-            try? await PageSignal.tell("The export stopped. Open hasoub.")
+            try? await PageSignal.tell(T("The export stopped. Open Hasoub."))
         case .held?:
             await ExportLock.retryLater()
         case .nothing?, nil:

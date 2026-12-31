@@ -15,47 +15,39 @@ struct PairView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Text("In hasoub open Settings > Phone setup and press \"Show pairing code\". Scan it with the camera, or copy its text and paste it below. The code holds your token: never share or photograph it.")
-                        .font(.callout)
-                }
+        Screen(title: T("Pair with Hasoub"), back: { dismiss() }) {
+            Panel {
+                Note(T("In Hasoub open Settings > Phone setup and press \"Show pairing code\". Scan it with the camera, or copy its text and paste it below. The code holds your token: never share or photograph it."))
                 if canScan {
-                    Section {
-                        Button("Scan the pairing code") { scanning = true }
-                    }
-                }
-                Section("Or paste the code's text") {
-                    TextEditor(text: $text)
-                        .frame(minHeight: 120)
-                        .font(.system(.footnote, design: .monospaced))
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                    Button("Paste") { text = UIPasteboard.general.string ?? "" }
-                }
-                if let error {
-                    Section { Text(error).foregroundStyle(.red) }
+                    Button(T("Scan the pairing code")) { scanning = true }.buttonStyle(RetroButton())
                 }
             }
-            .navigationTitle("Pair with hasoub")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Pair") { pair(text) }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
+            Panel(title: T("Or paste the code's text")) {
+                TextEditor(text: $text)
+                    .scrollContentBackground(.hidden)
+                    .frame(minHeight: 120)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .modifier(RetroField())
+                    .environment(\.layoutDirection, .leftToRight)
+                    .accessibilityLabel(T("Or paste the code's text"))
+                Button(T("Paste")) { text = UIPasteboard.general.string ?? "" }.buttonStyle(RetroButton())
             }
-            .fullScreenCover(isPresented: $scanning) {
-                ScannerView { payload in
-                    scanning = false
-                    text = payload
-                    pair(payload)
-                } onCancel: {
-                    scanning = false
-                }
-                .ignoresSafeArea()
+            if let error { Warning(error) }
+        } footer: {
+            Button(T("Pair")) { pair(text) }
+                .buttonStyle(RetroButton(primary: true))
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .fullScreenCover(isPresented: $scanning) {
+            ScannerView { payload in
+                scanning = false
+                text = payload
+                pair(payload)
+            } onCancel: {
+                scanning = false
             }
+            .ignoresSafeArea()
         }
     }
 
@@ -65,9 +57,22 @@ struct PairView: View {
             text = ""
             dismiss()
         } catch let e as PairingError {
-            error = e.description
+            error = Self.words(e)
         } catch {
-            self.error = "\(error)"
+            self.error = T("The pairing could not be saved in the Keychain.")
+        }
+    }
+
+    static func words(_ error: PairingError) -> String {
+        switch error {
+        case .notJSON: return T("This is not a Hasoub pairing code.")
+        case .unsupportedVersion(let v): return T("Pairing code version %@ is not supported by this app. Update the app.", String(v))
+        case .missingField: return T("The pairing code is not complete. Show a new one in Hasoub.")
+        case .badURL: return T("The address in the pairing code is not valid.")
+        case .insecureURL: return T("The address must start with https:// (plain http is allowed only for a local network address).")
+        case .reservedHeader(let h): return T("The pairing code sets the header %@, which the app sets itself.", h)
+        case .badHeader(let h): return T("The header %@ in the pairing code has no text value.", h)
+        case .notIngestPath: return T("The address must be Hasoub's ingest address, ending in /ingest.")
         }
     }
 }
@@ -83,7 +88,7 @@ struct ScannerView: UIViewControllerRepresentable {
                                                 isHighlightingEnabled: true)
         scanner.delegate = context.coordinator
         scanner.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { _ in onCancel() })
-        scanner.navigationItem.title = "Scan the pairing code"
+        scanner.navigationItem.title = T("Scan the pairing code")
         try? scanner.startScanning()
         return UINavigationController(rootViewController: scanner)
     }

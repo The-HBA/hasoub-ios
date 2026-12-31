@@ -19,17 +19,21 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: hasoub
+        CFBundleDisplayName: Hasoub
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, ar]
+        UIAppFonts: [L14.ttf, L14b.ttf, L20b.ttf, R14.ttf, R14b.ttf, R20b.ttf]
+        UIUserInterfaceStyle: Light
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSCameraUsageDescription: hasoub uses the camera only to scan the pairing code shown by your own hasoub.
+        NSCameraUsageDescription: Hasoub uses the camera only to scan the pairing code shown by your own hasoub.
         ITSAppUsesNonExemptEncryption: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.thehba.hasoub
-        MARKETING_VERSION: "0.5.0"
+        MARKETING_VERSION: "0.6.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"

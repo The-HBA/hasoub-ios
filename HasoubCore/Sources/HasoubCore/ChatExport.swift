@@ -20,6 +20,10 @@ public struct ExportState: Codable, Equatable, Sendable {
     public var saved = 0
     /// Handed over but not understood (wrong wiring, or a date in another format).
     public var unreadable = 0
+    /// Added in 0.6, so missing in an export of an older version.
+    public var id: String?
+    public var createdAt: Date?
+    public var completedAt: Date?
 
     public init() {}
 }
@@ -28,14 +32,6 @@ public struct ExportSummary: Equatable, Sendable {
     public var count: Int
     public var first: Date?
     public var last: Date?
-}
-
-/// What starting a new export would delete.
-public enum Replacing: Equatable, Sendable {
-    case nothing
-    case export(URL, ExportSummary)
-    /// Something is stored but cannot be read, so it cannot be counted or saved first.
-    case unreadable
 }
 
 public enum AddOutcome: Equatable, Sendable {
@@ -52,23 +48,32 @@ public actor ChatExport {
     public static let fileName = "chat-export.txt"
     public static let separator = "----------"
 
-    private let directory: URL
-    private var log: URL { directory.appendingPathComponent("messages.jsonl") }
-    private var stateFile: URL { directory.appendingPathComponent("state.json") }
-    private var textFile: URL { directory.appendingPathComponent(Self.fileName) }
-    private var cached: ExportState?
+    /// Where the current export is, the one the Shortcut writes to. Version 0.5 had only this one.
+    let directory: URL
+    /// The other exports the app keeps, one folder each.
+    let kept: URL
+    private var log: URL { Self.log(directory) }
+    private var stateFile: URL { Self.stateFile(directory) }
+    var cached: ExportState?
+
+    static func log(_ folder: URL) -> URL { folder.appendingPathComponent("messages.jsonl") }
+    static func stateFile(_ folder: URL) -> URL { folder.appendingPathComponent("state.json") }
 
     public init(directory: URL) {
         self.directory = directory
+        kept = directory.deletingLastPathComponent()
+            .appendingPathComponent(directory.lastPathComponent + ".kept", isDirectory: true)
     }
 
     // MARK: writing
 
-    /// Throws away the previous export and starts a new one.
-    public func start(wanted: [String], from: Date, to: Date) throws {
-        try delete()
+    /// Starts a new export. The one before is kept (see ExportLibrary).
+    public func start(wanted: [String], from: Date, to: Date, now: Date = Date()) throws {
+        try setAside()
         try prepare()
         var state = ExportState()
+        state.id = UUID().uuidString
+        state.createdAt = now
         state.job = ImportJob(wanted: wanted, start: from, end: to)
         try save(state)
     }
@@ -77,10 +82,15 @@ public actor ChatExport {
     public func withJob<T: Sendable>(_ change: @Sendable (inout ImportJob) -> T) throws -> T? {
         var state = try load()
         guard var job = state.job else { return nil }
+        let wasFinished = job.finished
         let result = change(&job)
         state.job = job
+        let completed = job.finished && !wasFinished
+        if completed { state.completedAt = Date() }
         try prepare()
         try save(state)
+        // Only now that the new one is complete may the oldest go.
+        if completed { prune() }
         return result
     }
 
@@ -147,16 +157,13 @@ public actor ChatExport {
         FileManager.default.fileExists(atPath: log.path)
     }
 
-    public func replacing() -> Replacing {
-        guard hasMessages() else { return .nothing }
-        guard let built = try? buildFile(), built.summary.count > 0 else { return .unreadable }
-        return .export(built.url, built.summary)
-    }
-
     public func state() throws -> ExportState { try load() }
 
-    /// Every message once, oldest first. "The same" means same date, chat and text.
-    public func messages() throws -> [ExportMessage] {
+    /// Every message of the current export once, oldest first. "The same" means same date, chat and text.
+    public func messages() throws -> [ExportMessage] { try Self.read(directory) }
+
+    static func read(_ folder: URL) throws -> [ExportMessage] {
+        let log = Self.log(folder)
         guard FileManager.default.fileExists(atPath: log.path) else { return [] }
         let data = try Data(contentsOf: log)
         let decoder = JSONDecoder()
@@ -170,10 +177,15 @@ public actor ChatExport {
         return all.map(\.1)
     }
 
-    /// Builds chat-export.txt and returns where it is, with its summary.
+    /// Builds chat-export.txt of the current export and returns where it is, with its summary.
     public func buildFile(timeZone: TimeZone = .current) throws -> (url: URL, summary: ExportSummary) {
-        let list = try messages()
         try prepare()
+        return try build(in: directory, timeZone: timeZone)
+    }
+
+    func build(in folder: URL, timeZone: TimeZone) throws -> (url: URL, summary: ExportSummary) {
+        let list = try Self.read(folder)
+        let textFile = folder.appendingPathComponent(Self.fileName)
         try write(Data(Self.render(list, timeZone: timeZone).utf8), to: textFile)
         return (textFile, ExportSummary(count: list.count, first: list.first?.date, last: list.last?.date))
     }
@@ -194,7 +206,7 @@ public actor ChatExport {
 
     // MARK: files
 
-    private func prepare() throws {
+    func prepare() throws {
         guard !FileManager.default.fileExists(atPath: directory.path) else { return }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         #if canImport(Darwin)
@@ -205,7 +217,7 @@ public actor ChatExport {
         #endif
     }
 
-    private func write(_ data: Data, to url: URL) throws {
+    func write(_ data: Data, to url: URL) throws {
         #if os(iOS)
         try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         #else
@@ -213,7 +225,7 @@ public actor ChatExport {
         #endif
     }
 
-    private func load() throws -> ExportState {
+    func load() throws -> ExportState {
         if let cached { return cached }
         guard FileManager.default.fileExists(atPath: stateFile.path) else { return ExportState() }
         // A read error (phone still locked) is thrown; a damaged file starts again.
@@ -223,7 +235,7 @@ public actor ChatExport {
         return state
     }
 
-    private func save(_ state: ExportState) throws {
+    func save(_ state: ExportState) throws {
         try write(try JSONEncoder().encode(state), to: stateFile)
         cached = state
     }

@@ -14,6 +14,10 @@ on:
         description: "macOS runner label (default macos-15-intel: on 2026-12-15 macos-latest (arm64) found no capacity for 15 minutes; try macos-latest again later)"
         required: false
         default: macos-15-intel
+      screens:
+        description: "Also take pictures of the screens in a simulator, with invented data"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -80,6 +84,32 @@ jobs:
         with:
           name: build-log
           path: build.log
+
+  # Pictures of every screen in English and Arabic, with invented data (App/UI/Demo.swift). On request only.
+  screens:
+    needs: core
+    if: github.event_name == 'workflow_dispatch' && inputs.screens
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: brew install xcodegen
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          xcodegen generate
+          xcodebuild -project Hasoub.xcodeproj -scheme Hasoub -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Build/Products/Debug-iphonesimulator/Hasoub.app
+      - name: Pictures
+        run: bash scripts/screens.sh build/Build/Products/Debug-iphonesimulator/Hasoub.app screens
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: screens
 
   # Every green build of main becomes a GitHub pre-release with the .ipa attached, so the phone
   # downloads it without signing in (the owner's choice, 2026-12-15). Pull requests never release.

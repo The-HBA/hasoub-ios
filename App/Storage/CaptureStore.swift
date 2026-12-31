@@ -18,6 +18,8 @@ struct StoreFile: Codable {
     var lastResult: String?
     var lastResultAt: Date?
     var lastCaptureAt: Date?
+    /// The last result again, as texts to translate: each sentence, then its values.
+    var lastParts: [[String]]?
 
     init() {}
 
@@ -29,6 +31,7 @@ struct StoreFile: Codable {
         lastResult = try? c.decodeIfPresent(String.self, forKey: .lastResult)
         lastResultAt = try? c.decodeIfPresent(Date.self, forKey: .lastResultAt)
         lastCaptureAt = try? c.decodeIfPresent(Date.self, forKey: .lastCaptureAt)
+        lastParts = try? c.decodeIfPresent([[String]].self, forKey: .lastParts)
     }
 }
 
@@ -56,7 +59,7 @@ final class CaptureStore: ObservableObject {
     private init() { reload() }
 
     func reload() {
-        pairing = PairingKeychain.load()
+        if !Demo.active { pairing = PairingKeychain.load() }
         guard FileManager.default.fileExists(atPath: url.path) else {
             loaded = true          // first run: an empty store is the truth
             return
@@ -91,6 +94,11 @@ final class CaptureStore: ObservableObject {
             return false
         }
     }
+
+    #if DEBUG
+    /// For the build's pictures only: shown, never saved.
+    func demo(_ pairing: Pairing) { self.pairing = pairing }
+    #endif
 
     // MARK: pairing
 
@@ -128,10 +136,10 @@ final class CaptureStore: ObservableObject {
 
     static func describe(_ r: AddResult) -> String {
         switch r {
-        case .queued: return "waiting to send"
-        case .alreadyQueued: return "already waiting"
-        case .alreadySent: return "already sent"
-        case .empty: return "empty, skipped"
+        case .queued: return K("waiting to send")
+        case .alreadyQueued: return K("already waiting")
+        case .alreadySent: return K("already sent")
+        case .empty: return K("empty, skipped")
         }
     }
 
@@ -142,8 +150,8 @@ final class CaptureStore: ObservableObject {
         if sending { return "Already sending." }
         reload()
         guard loaded else { return "The phone is still locked since it restarted: unlock it once, then run again." }
-        guard let pairing else { return record("Not paired: open hasoub and pair first.") }
-        if file.queue.waiting.isEmpty { return record("Nothing waiting.") }
+        guard let pairing else { return record([[K("Not paired: open Hasoub and pair first.")]]) }
+        if file.queue.waiting.isEmpty { return record([[K("Nothing waiting.")]]) }
         sending = true
         defer { sending = false }
         var storedTotal = 0, invalidTotal = 0, batches = 0
@@ -151,7 +159,8 @@ final class CaptureStore: ObservableObject {
         let deadline = Date().addingTimeInterval(20)
         while !file.queue.waiting.isEmpty {
             if batches > 0 && Date() > deadline {
-                return record("Sent \(storedTotal) so far; \(file.queue.waiting.count) still waiting for the next run.")
+                return record([[K("Sent %@ so far."), "\(storedTotal)"],
+                               [K("%@ still waiting for the next run."), "\(file.queue.waiting.count)"]])
             }
             let batch = file.queue.nextBatch()
             let outcome = await Sender.send(pairing: pairing, batch: batch)
@@ -163,20 +172,33 @@ final class CaptureStore: ObservableObject {
                 save()
                 storedTotal += stored; invalidTotal += invalid; batches += 1
             case .retry(let reason):
-                let sentPart = batches > 0 ? "Sent \(storedTotal) before the error. " : ""
-                return record("\(sentPart)\(reason) \(file.queue.waiting.count) still waiting.")
+                let sentPart = batches > 0 ? [[K("Sent %@ before the error."), "\(storedTotal)"]] : []
+                return record(sentPart + [[reason], [K("%@ still waiting."), "\(file.queue.waiting.count)"]])
             }
         }
-        let invalidPart = invalidTotal > 0 ? ", \(invalidTotal) refused as invalid" : ""
-        return record("Sent: hasoub stored \(storedTotal)\(invalidPart).")
+        var parts = [[K("Sent: Hasoub stored %@."), "\(storedTotal)"]]
+        if invalidTotal > 0 { parts.append([K("%@ refused as invalid."), "\(invalidTotal)"]) }
+        return record(parts)
     }
 
-    @discardableResult
-    private func record(_ text: String) -> String {
+    /// Keeps the result and returns it in English, as the Shortcut action always has.
+    private func record(_ parts: [[String]]) -> String {
+        let text = parts.map { $0.count == 1 ? $0[0] : String(format: $0[0], arguments: $0.dropFirst().map { $0 as CVarArg }) }
+            .joined(separator: " ")
         file.lastResult = text
+        file.lastParts = parts
         file.lastResultAt = Date()
         save()
         return text
+    }
+
+    /// The last result in the app's language.
+    var lastResultText: String? {
+        guard let parts = file.lastParts else { return file.lastResult }
+        return parts.map { part in
+            // A reason from hasoub's answer is a whole sentence, never a pattern.
+            part.count == 1 ? T(part[0]) : String(format: T(part[0]), arguments: part.dropFirst().map { $0 as CVarArg })
+        }.joined(separator: " ")
     }
 
     func clearReceivedList() {

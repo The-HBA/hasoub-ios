@@ -21,10 +21,21 @@ enum Sender {
         return URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
     }()
 
+    /// One call of the export upload. A part takes hasoub a while to mask and store.
+    static func post(_ built: IngestRequest) async throws -> (Int, Data?) {
+        var request = URLRequest(url: built.url)
+        request.httpMethod = "POST"
+        request.httpBody = built.body
+        request.timeoutInterval = 90
+        for (name, value) in built.headers { request.setValue(value, forHTTPHeaderField: name) }
+        let (data, response) = try await session.data(for: request)
+        return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
+    }
+
     static func send(pairing: Pairing, batch: [CapturedMessage]) async -> IngestOutcome {
         let built: IngestRequest
         do { built = try IngestRequest.make(pairing: pairing, batch: batch) }
-        catch { return .retry(reason: "The batch could not be built.") }
+        catch { return .retry(reason: K("The batch could not be built.")) }
         var request = URLRequest(url: built.url)
         request.httpMethod = "POST"
         request.httpBody = built.body
