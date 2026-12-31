@@ -202,7 +202,7 @@ struct ExportView: View {
         if job.openedInFull > 0 {
             Note(T("Slow: the chat names did not line up with the messages (%@ times), so every message was opened.", String(job.openedInFull)))
         }
-        if job.finished && job.lookedAt > 0 && state.saved == 0 {
+        if job.finished && job.lookedAt > 0 && state.saved == 0 && (current?.count ?? 0) == 0 {
             Panel(title: T("Names met in these dates")) {
                 Warning(T("No message of the chosen chats was found in these dates. If you expected some, compare the names:"))
                 ForEach(job.seen, id: \.self) { Text($0).pixel().textSelection(.enabled) }

@@ -51,7 +51,13 @@ struct DemoRoot: View {
                 Look.ground.ignoresSafeArea()
             }
         }
-        .task { path = await seed() }
+        .task {
+            path = await seed()
+            #if DEBUG
+            // scripts/screens.sh waits for this before it takes the picture.
+            try? Data().write(to: FileManager.default.temporaryDirectory.appendingPathComponent("demo-ready"))
+            #endif
+        }
     }
 
     private func seed() async -> [Route] {
@@ -80,7 +86,7 @@ struct DemoRoot: View {
             let part = age == 1 && Demo.screen == "progress"
             _ = try? await export.withJob { job in
                 var now = Date()
-                for _ in 0..<(part ? 8 : 400) where job.running {
+                for _ in 0..<(part ? 5 : 400) where job.running {
                     let page = job.beginPage(now: now)
                     let count = job.lookedAt == 0 ? 1 : 0
                     _ = job.positions(page: page, count: count, names: count == 1 ? [banks[0]] : [], now: now)

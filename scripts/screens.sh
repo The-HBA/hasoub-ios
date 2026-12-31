@@ -20,8 +20,14 @@ shot() {    # device, name, screen, language
   local locale=en_GB
   if [ "$4" = ar ]; then locale=ar_SA; fi
   xcrun simctl terminate "$1" $id >/dev/null 2>&1 || true
+  local ready
+  ready="$(xcrun simctl get_app_container "$1" $id data)/tmp/demo-ready"
+  rm -f "$ready"
   xcrun simctl launch "$1" $id -demo "$3" -AppleLanguages "($4)" -AppleLocale $locale >/dev/null
-  sleep 12
+  # The app says when its invented data is in place; a slow machine takes longer.
+  for _ in $(seq 60); do [ -e "$ready" ] && break; sleep 1; done
+  [ -e "$ready" ] || echo "not ready in time: $2" >&2
+  sleep 5
   xcrun simctl io "$1" screenshot "$out/$2.png" >/dev/null
 }
 
