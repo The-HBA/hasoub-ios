@@ -1,7 +1,7 @@
 The pixel fonts in this folder are bitmap versions drawn from other fonts, renamed.
 
-L14, L14b, L20b: from Liberation Sans. SIL Open Font License 1.1, below.
-R14, R14b, R20b: from DejaVu Sans Condensed. DejaVu changes are in the public domain;
+L14, L16, L20, L28 and their bold (b): from Liberation Sans. SIL Open Font License 1.1, below.
+R14, R16, R20, R28 and their bold (b): from DejaVu Sans Condensed. DejaVu changes are in the public domain;
 the Bitstream Vera and Arev notices are below.
 
 ===== Liberation Sans =====

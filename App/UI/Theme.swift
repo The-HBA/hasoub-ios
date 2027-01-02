@@ -49,21 +49,22 @@ enum Look {
     static let hi = colour(0xffffff), mid = colour(0xdfdfdf), shadow = colour(0x808080), edge = colour(0x000000)
 }
 
-/// The pixel letters, Latin first and Arabic behind it, grown with the phone's text size.
+/// The pixel letters, Latin first and Arabic behind it, grown with the phone's text size in steps that keep every
+/// dot on whole pixels of the screen (`PixelSize`).
 struct PixelFont: ViewModifier {
     @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.displayScale) private var scale
     let size: CGFloat
     let bold: Bool
 
     func body(content: Content) -> some View {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(type))
-        let points = UIFontMetrics(forTextStyle: .body).scaledValue(for: size, compatibleWith: traits)
-        let suffix = bold ? "b" : ""
-        let family = size >= 20 ? "20" : "14"
-        let weight = size >= 20 ? "b" : suffix
-        let descriptor = UIFontDescriptor(name: "L\(family)\(weight)", size: points)
-            .addingAttributes([.cascadeList: [UIFontDescriptor(name: "R\(family)\(weight)", size: points)]])
-        return content.font(Font(UIFont(descriptor: descriptor, size: points)))
+        let wanted = UIFontMetrics(forTextStyle: .body).scaledValue(for: size, compatibleWith: traits)
+        let sharp = PixelSize.nearest(to: wanted, scale: scale)
+        let name = "\(sharp.dots)\(bold ? "b" : "")"
+        let descriptor = UIFontDescriptor(name: "L\(name)", size: sharp.points)
+            .addingAttributes([.cascadeList: [UIFontDescriptor(name: "R\(name)", size: sharp.points)]])
+        return content.font(Font(UIFont(descriptor: descriptor, size: sharp.points)))
     }
 }
 
